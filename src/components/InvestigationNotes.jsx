@@ -1,4 +1,14 @@
+import { useState } from 'react';
+
 export default function InvestigationNotes({ scenario, grading }) {
+  const [copiedIndex, setCopiedIndex] = useState(null);
+
+  function copyIoc(value, i) {
+    navigator.clipboard?.writeText(value);
+    setCopiedIndex(i);
+    setTimeout(() => setCopiedIndex((prev) => (prev === i ? null : prev)), 1200);
+  }
+
   return (
     <div className="h-full flex flex-col">
       <div className="px-3 py-2 border-b border-base-700 text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -20,8 +30,20 @@ export default function InvestigationNotes({ scenario, grading }) {
           <div className="text-xs text-slate-500 mb-1">Known IOCs</div>
           <ul className="space-y-1">
             {scenario.iocs.map((ioc, i) => (
-              <li key={i} className="text-xs font-mono text-slate-300 bg-base-900 border border-base-700 rounded px-2 py-1">
-                <span className="text-slate-500">{ioc.type}:</span> {ioc.value}
+              <li
+                key={i}
+                className="text-xs font-mono text-slate-300 bg-base-900 border border-base-700 rounded px-2 py-1 flex items-center justify-between gap-2"
+              >
+                <span className="truncate">
+                  <span className="text-slate-500">{ioc.type}:</span> {ioc.value}
+                </span>
+                <button
+                  onClick={() => copyIoc(ioc.value, i)}
+                  title="Copy to clipboard"
+                  className="shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-base-600 text-slate-500 hover:text-slate-200 hover:border-base-500 transition-colors"
+                >
+                  {copiedIndex === i ? 'Copied' : 'Copy'}
+                </button>
               </li>
             ))}
           </ul>

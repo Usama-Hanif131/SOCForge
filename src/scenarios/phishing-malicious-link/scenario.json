@@ -1,0 +1,53 @@
+{
+  "id": "phishing-malicious-link",
+  "title": "Bulk Phishing Campaign With a Credential-Harvesting Link",
+  "difficulty": "beginner",
+  "category": "email",
+  "mitre": [
+    { "tactic": "Initial Access", "technique": "T1566.002", "name": "Spearphishing Link" }
+  ],
+  "estimated_minutes": 25,
+  "log_sources": ["email_gateway"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "briefing": "It's 08:20 AM. Your email security gateway raised a bulk-correlation alert: multiple internal mailboxes received near-identical messages referencing 'unusual sign-in activity' within minutes of each other, spoofing IT helpdesk. At least one recipient appears to have interacted with the embedded link. Determine the scope of the campaign — who received it, who clicked, and whether any credentials were likely compromised.",
+  "network": {
+    "hosts": [
+      { "hostname": "MAIL-GW01", "ip": "10.10.10.25", "role": "Email Security Gateway", "zone": "internal" },
+      { "hostname": "WS-14", "ip": "10.10.10.55", "role": "Finance Workstation (j.arnold)", "zone": "internal" },
+      { "hostname": "phishing-infra", "ip": "185.220.101.42", "role": "Attacker-controlled phishing infrastructure", "zone": "external" }
+    ]
+  },
+  "timeline": [
+    { "time": "08:02", "label": "First phishing email received, spoofing IT helpdesk ('support@paypa1-secure-verify.com')" },
+    { "time": "08:02", "label": "SPF and DKIM checks fail for the sending domain" },
+    { "time": "08:04", "label": "Same message delivered to 12 additional mailboxes across Finance and IT within 2 minutes" },
+    { "time": "08:11", "label": "User j.arnold (Finance) clicks the embedded link to paypa1-secure-verify.com" },
+    { "time": "08:14", "label": "j.arnold submits credentials on the spoofed login page" },
+    { "time": "08:20", "label": "Correlation rule fires: bulk suspicious-domain send with at least one click-through" }
+  ],
+  "expected_detection": {
+    "required_fields": ["Sender", "UrlDomain", "Recipient"],
+    "required_logic": ["filter_suspicious_url_domain", "group_by_sender_domain", "bulk_recipient_threshold"],
+    "reference_query": {
+      "kql": "EmailEvents\n| where UrlDomain == \"paypa1-secure-verify.com\"\n| summarize Recipients = dcount(Recipient), Attempts = count() by Sender\n| where Recipients > 5",
+      "spl": "index=email_gateway url_domain=\"paypa1-secure-verify.com\"\n| stats dc(Recipient) as Recipients, count as Attempts by Sender\n| where Recipients > 5",
+      "solarwinds": "SELECT Sender, COUNT(DISTINCT Recipient) AS Recipients, COUNT(*) AS Attempts\nFROM EmailEvents\nWHERE UrlDomain = 'paypa1-secure-verify.com'\nGROUP BY Sender\nHAVING Recipients > 5"
+    }
+  },
+  "hints": [
+    "This isn't one malicious email — look for the same phishing payload sent to many recipients from a single sender in a short window.",
+    "Filter on the link's destination domain (url_domain) rather than the subject line — attackers vary subject text but reuse the payload domain.",
+    "Group by sender and count distinct recipients. A real campaign shows a low sender count with a high distinct-recipient count — the opposite of normal mail flow.",
+    "Once you've scoped the campaign, check which recipients have action == \"clicked\" or \"credential_submit\" — that's your real-impact list, not just who received the email."
+  ],
+  "iocs": [
+    { "type": "domain", "value": "paypa1-secure-verify.com" },
+    { "type": "sender", "value": "support@paypa1-secure-verify.com" },
+    { "type": "user", "value": "j.arnold" }
+  ],
+  "learning_outcomes": [
+    "Recognize bulk phishing campaigns via sender-to-recipient fan-out rather than single-message inspection.",
+    "Use the link's destination domain as a stable pivot even when subject lines and sender display names vary.",
+    "Distinguish 'received' from 'clicked' from 'credential submitted' to correctly scope real user impact."
+  ]
+}

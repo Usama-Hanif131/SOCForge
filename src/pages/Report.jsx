@@ -54,6 +54,7 @@ ${scenario.briefing}
 ## Timeline
 ${scenario.timeline.map((t) => `- **${t.time}** — ${t.label}`).join('\n')}
 
+${scenario.flag ? `## Case Flag\nCaptured: ${scenario.flag}\n` : ''}
 ## Indicators of Compromise
 ${scenario.iocs.map((i) => `- ${i.type}: ${i.value}`).join('\n')}
 
@@ -109,6 +110,15 @@ ${scenario.learning_outcomes.map((o) => `- ${o}`).join('\n')}
           ))}
         </ul>
       </section>
+
+      {scenario.flag && (
+        <section className="mt-6">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Case Flag</h2>
+          <div className="text-xs font-mono text-signal-resolved bg-signal-resolved/10 border border-signal-resolved/30 rounded px-2 py-1 inline-block">
+            ✔ Captured: {scenario.flag}
+          </div>
+        </section>
+      )}
 
       <section className="mt-6">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Indicators of Compromise</h2>

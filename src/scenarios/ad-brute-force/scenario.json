@@ -1,0 +1,52 @@
+{
+  "id": "ad-brute-force",
+  "title": "Targeted Brute Force Against a Helpdesk Service Account",
+  "difficulty": "beginner",
+  "category": "identity",
+  "mitre": [
+    { "tactic": "Credential Access", "technique": "T1110.001", "name": "Brute Force: Password Guessing" }
+  ],
+  "estimated_minutes": 20,
+  "log_sources": ["windows_security"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "briefing": "It's 05:45 AM. A Windows Security alert fired: the service account 'svc_helpdesk' was locked out after too many bad password attempts. Unlike a spray, this looks concentrated on one account. Determine the source of the attempts, confirm whether the lockout stopped the attacker, and check whether the account was used successfully afterward.",
+  "network": {
+    "hosts": [
+      { "hostname": "DC01", "ip": "10.10.10.5", "role": "Domain Controller", "zone": "internal" },
+      { "hostname": "HELPDESK-SVR", "ip": "10.10.10.30", "role": "Helpdesk Ticketing Server", "zone": "internal" },
+      { "hostname": "WS-07", "ip": "10.10.10.47", "role": "Engineering Workstation (compromised)", "zone": "internal" }
+    ]
+  },
+  "timeline": [
+    { "time": "05:40", "label": "First failed logon for 'svc_helpdesk' from WS-07 (10.10.10.47)" },
+    { "time": "05:41", "label": "17 more failed logon attempts against the same account within 4 minutes" },
+    { "time": "05:45", "label": "Account 'svc_helpdesk' locked out (Event ID 4740) after exceeding threshold" },
+    { "time": "06:10", "label": "Helpdesk manually resets the account password out of band" },
+    { "time": "06:14", "label": "Successful logon (Event ID 4624) for 'svc_helpdesk' — same source IP as the failed attempts" }
+  ],
+  "expected_detection": {
+    "required_fields": ["EventID:4625", "TargetUserName", "IpAddress"],
+    "required_logic": ["filter_failed_logons", "group_by_target_user", "abnormal_volume_threshold"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4625\n| where TimeGenerated > ago(1h)\n| summarize Attempts = count() by TargetUserName, IpAddress\n| where Attempts > 15",
+      "spl": "index=windows_security EventCode=4625\n| stats count as Attempts by TargetUserName, SourceIP\n| where Attempts > 15",
+      "solarwinds": "SELECT TargetUserName, SourceIP, COUNT(*) AS Attempts\nFROM SecurityEvents\nWHERE EventID = 4625\nGROUP BY TargetUserName, SourceIP\nHAVING Attempts > 15"
+    }
+  },
+  "hints": [
+    "Brute force targets ONE account with MANY attempts — the opposite pattern from password spray (many accounts, few attempts each).",
+    "Filter Windows logon failures (Event ID 4625) and group by target username, not source IP.",
+    "A high attempt count against a single account in a short window is the signal — also look for a corroborating Event ID 4740 (account lockout).",
+    "If a successful logon (4624) follows from the same source after the lockout was cleared, the account may now be compromised — check whether that source IP belongs to a normal admin workstation."
+  ],
+  "iocs": [
+    { "type": "user", "value": "svc_helpdesk" },
+    { "type": "host", "value": "WS-07" },
+    { "type": "ip", "value": "10.10.10.47" }
+  ],
+  "learning_outcomes": [
+    "Distinguish targeted brute force from password spraying by attempt distribution (one account, many attempts vs. many accounts, few attempts).",
+    "Use account lockout events (4740) as corroborating evidence alongside raw failed-logon volume.",
+    "Correlate a post-lockout successful logon back to the brute-force source to scope real compromise."
+  ]
+}

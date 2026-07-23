@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getScenario, getAllLogsForScenario } from '../scenarios/index.js';
 import { runQuery } from '../lib/queryEngine.js';
-import { gradeQuery } from '../lib/gradingEngine.js';
+import { gradeQuery, checkFlag } from '../lib/gradingEngine.js';
 import { saveAttempt } from '../lib/progressStore.js';
 import NetworkMap from '../components/NetworkMap.jsx';
 import Timeline from '../components/Timeline.jsx';
@@ -10,6 +10,7 @@ import InvestigationNotes from '../components/InvestigationNotes.jsx';
 import QueryEditor from '../components/QueryEditor.jsx';
 import ResultsPanel from '../components/ResultsPanel.jsx';
 import ScenarioNotFound from '../components/ScenarioNotFound.jsx';
+import IocLookupDock from '../components/IocLookupDock.jsx';
 
 export default function Investigate() {
   const { id } = useParams();
@@ -18,16 +19,24 @@ export default function Investigate() {
   const allLogs = getAllLogsForScenario(id);
 
   const [language, setLanguage] = useState(scenario?.supported_languages[0] || 'kql');
-  const [activeSource, setActiveSource] = useState(scenario?.log_sources[0]);
+  const [manualSource, setManualSource] = useState(scenario?.log_sources[0]);
   const [queryText, setQueryText] = useState('');
   const [result, setResult] = useState(null);
   const [grading, setGrading] = useState(null);
   const [hintIndex, setHintIndex] = useState(0);
   const [revealedHints, setRevealedHints] = useState([]);
   const [submitWarning, setSubmitWarning] = useState('');
+  const [flagInput, setFlagInput] = useState('');
+  const [flagStatus, setFlagStatus] = useState(null); // null | 'correct' | 'incorrect'
 
   if (!scenario) return <ScenarioNotFound scenarioId={id} />;
 
+  // Scenarios with a real per-platform schema (see language_log_source in
+  // scenario.json) tie the log source to whichever query language is active,
+  // instead of letting them be picked independently — writing SPL against a
+  // Sentinel-shaped table isn't a real workflow, so the two shouldn't be
+  // decoupled. Scenarios without that mapping keep the old manual toggle.
+  const activeSource = scenario.language_log_source ? scenario.language_log_source[language] : manualSource;
   const logRows = allLogs[activeSource] || [];
 
   function handleRun() {
@@ -49,26 +58,36 @@ export default function Investigate() {
     setSubmitWarning('');
     const g = gradeQuery(queryText, scenario);
     setGrading(g);
-    saveAttempt(scenario.id, { score: g.score, verdict: g.verdict, query: queryText, language });
-    if (g.verdict === 'detected') {
-      navigate(`/scenarios/${scenario.id}/report`, { state: { grading: g, queryText, language } });
+
+    const flagRequired = Boolean(scenario.flag);
+    const flagOk = checkFlag(flagInput, scenario);
+    setFlagStatus(flagRequired ? (flagOk ? 'correct' : 'incorrect') : null);
+
+    saveAttempt(scenario.id, { score: g.score, verdict: g.verdict, query: queryText, language, flagCorrect: flagOk });
+    if (g.verdict === 'detected' && flagOk) {
+      navigate(`/scenarios/${scenario.id}/report`, { state: { grading: g, queryText, language, flagCorrect: flagOk } });
     }
   }
 
   return (
     <div className="max-w-[1600px] mx-auto px-4 py-4">
+      <IocLookupDock iocs={scenario.iocs} />
       <div className="flex items-center justify-between mb-3">
         <div>
           <div className="text-xs text-slate-500">Investigating</div>
           <h1 className="text-lg font-semibold text-slate-100">{scenario.title}</h1>
         </div>
-        {scenario.log_sources.length > 1 ? (
+        {scenario.language_log_source ? (
+          <div className="text-xs text-slate-500 font-mono text-right">
+            Table: <span className="text-slate-300">{scenario.language_table_label?.[language] || activeSource}</span>
+          </div>
+        ) : scenario.log_sources.length > 1 ? (
           <div className="flex items-center gap-1">
             <span className="text-xs text-slate-500 mr-1">Log source:</span>
             {scenario.log_sources.map((src) => (
               <button
                 key={src}
-                onClick={() => setActiveSource(src)}
+                onClick={() => setManualSource(src)}
                 className={`px-2.5 py-1 text-xs font-mono rounded-md border transition-colors ${
                   activeSource === src
                     ? 'bg-accent text-base-950 border-accent'
@@ -111,6 +130,29 @@ export default function Investigate() {
         </div>
       )}
 
+      {scenario.flag && (
+        <div className="mt-3 p-3 rounded-lg border border-base-700 bg-base-900 flex items-center gap-3">
+          <div className="text-xs text-slate-500 shrink-0">
+            Case flag
+            <div className="text-[10px] text-slate-600">Found in the logs, not guessed</div>
+          </div>
+          <input
+            value={flagInput}
+            onChange={(e) => {
+              setFlagInput(e.target.value);
+              if (flagStatus) setFlagStatus(null);
+            }}
+            placeholder="CSOC{...}"
+            spellCheck={false}
+            className={`flex-1 bg-base-950 border rounded-md px-2.5 py-1.5 font-mono text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-accent ${
+              flagStatus === 'incorrect' ? 'border-signal-critical/60' : flagStatus === 'correct' ? 'border-signal-resolved/60' : 'border-base-600'
+            }`}
+          />
+          {flagStatus === 'correct' && <span className="text-xs text-signal-resolved shrink-0">✔ Correct</span>}
+          {flagStatus === 'incorrect' && <span className="text-xs text-signal-critical shrink-0">✘ Not quite</span>}
+        </div>
+      )}
+
       <div className="mt-3 rounded-lg border border-base-700 bg-base-900 overflow-hidden">
         <QueryEditor
           languages={scenario.supported_languages}
@@ -142,6 +184,13 @@ export default function Investigate() {
           </div>
           <div className="text-xs text-slate-500 mt-1">Missing: {grading.missing.join(', ')}</div>
           <div className="text-xs text-slate-500 mt-1">Refine your query and submit again.</div>
+        </div>
+      )}
+
+      {scenario.flag && grading && grading.verdict === 'detected' && flagStatus !== 'correct' && (
+        <div className="mt-3 p-4 rounded-lg border border-signal-high/30 bg-signal-high/10 text-xs text-signal-high">
+          Detection query confirmed — but the case flag above is missing or incorrect. Find it in the logs and
+          submit it to close out this investigation.
         </div>
       )}
     </div>

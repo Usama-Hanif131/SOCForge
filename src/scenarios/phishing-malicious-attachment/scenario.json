@@ -1,0 +1,63 @@
+{
+  "id": "phishing-malicious-attachment",
+  "title": "Malicious Invoice Attachment Drops an Emotet Loader",
+  "difficulty": "intermediate",
+  "category": "email",
+  "mitre": [
+    { "tactic": "Initial Access", "technique": "T1566.001", "name": "Spearphishing Attachment" },
+    { "tactic": "Execution", "technique": "T1204.002", "name": "User Execution: Malicious File" }
+  ],
+  "estimated_minutes": 30,
+  "log_sources": ["sentinel", "splunk", "solarwinds"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "language_log_source": { "kql": "sentinel", "spl": "splunk", "solarwinds": "solarwinds" },
+  "language_table_label": {
+    "kql": "EmailEvents — Microsoft Sentinel / Defender for Office 365 (Advanced Hunting)",
+    "spl": "sourcetype=o365:reporting:messagetrace — Splunk (CIM Email data model)",
+    "solarwinds": "EmailEvents — SolarWinds SEM (SWQL)"
+  },
+  "briefing": "It's 10:06 AM. A correlation rule fired: an attachment sent to over a dozen mailboxes this morning was just retroactively flagged as malware by detonation sandboxing. The attachment — 'Invoice_4471.doc' — matches a real, publicly documented Emotet loader hash (SHA256 221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f, tracked publicly as TrojanSpy.Win64.EMOTET.SMA). Scope the campaign: who received it, who opened it, and confirm the hash against threat intel using the VT/Hybrid Analysis lookup dock. This table is authentic to whichever platform you're querying — Sentinel/Defender field names in KQL, Splunk CIM email fields in SPL, and SolarWinds SEM's SWQL-style schema in the SolarWinds tab.",
+  "network": {
+    "hosts": [
+      { "hostname": "MAIL-GW01", "ip": "10.10.10.25", "role": "Email Security Gateway", "zone": "internal" },
+      { "hostname": "WS-22", "ip": "10.10.10.61", "role": "Finance Workstation (d.foster)", "zone": "internal" },
+      { "hostname": "attacker-infra", "ip": "203.0.113.77", "role": "Unattributed loader/C2 infrastructure (blocked at proxy)", "zone": "external" }
+    ]
+  },
+  "timeline": [
+    { "time": "09:10", "label": "Bulk email delivery begins: 'Overdue Invoice #4471 - Payment Required', spoofing vendor 'Global Freight Logistics'" },
+    { "time": "09:12", "label": "Same attachment (Invoice_4471.doc, SHA256 221608d1...) delivered to 13 mailboxes in Accounts Payable / Finance" },
+    { "time": "09:24", "label": "d.foster (Finance, WS-22) opens the attachment and enables macro content" },
+    { "time": "09:26", "label": "Macro drops and executes a payload later identified as an Emotet loader" },
+    { "time": "10:05", "label": "Mail security retroactively detonates the attachment in a sandbox and flags it as malware (TrojanSpy.Win64.EMOTET.SMA)" },
+    { "time": "10:06", "label": "Correlation rule fires: bulk-sent attachment with a confirmed malicious hash verdict" }
+  ],
+  "expected_detection": {
+    "required_fields": ["Sender", "AttachmentHash:221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f", "Recipient"],
+    "required_logic": ["filter_by_attachment_hash", "group_by_campaign", "bulk_recipient_threshold"],
+    "reference_query": {
+      "kql": "EmailEvents\n| where SHA256 == \"221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f\"\n| summarize Recipients = dcount(RecipientEmailAddress), Attempts = count() by SenderFromAddress\n| where Recipients > 5",
+      "spl": "index=email sourcetype=\"o365:reporting:messagetrace\" file_hash=\"221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f\"\n| stats dc(recipient) as Recipients, count as Attempts by src_user\n| where Recipients > 5",
+      "solarwinds": "SELECT Sender, COUNT(DISTINCT Recipient) AS Recipients, COUNT(*) AS Attempts\nFROM EmailEvents\nWHERE AttachmentHash = '221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f'\nGROUP BY Sender\nHAVING Recipients > 5"
+      },
+    "notes": "The reference SHA256 is a real, publicly documented Emotet payload hash (source: Trend Micro threat research, detected as TrojanSpy.Win64.EMOTET.SMA) — pasting it into the VirusTotal/Hybrid Analysis dock on this page will return genuine historical detections, not a placeholder result."
+  },
+  "hints": [
+    "Don't chase the subject line — it varies. Pivot on the attachment's file hash, which is identical across every copy of this campaign.",
+    "The known-bad hash is 221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f — paste it into the VirusTotal or Hybrid Analysis lookup dock on the right edge of this page to confirm it's real malware before you build your query around it.",
+    "Filter on the hash field for this platform (SHA256 in Sentinel, file_hash in Splunk, AttachmentHash in SolarWinds), then group by sender and count distinct recipients to size the campaign.",
+    "Once you've scoped the campaign, find the one recipient row that carries a malware verdict — that row also holds the case flag you need to close out this investigation."
+  ],
+  "flag": "CSOC{emotet_4471_d.foster}",
+  "iocs": [
+    { "type": "sha256", "value": "221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f" },
+    { "type": "sender", "value": "billing@vendor-invoices-secure.com" },
+    { "type": "file", "value": "Invoice_4471.doc" },
+    { "type": "user", "value": "d.foster" }
+  ],
+  "learning_outcomes": [
+    "Pivot email investigations on a stable artifact (attachment hash) rather than variable ones (subject line, display name).",
+    "Practice looking up a real file hash against threat intelligence (VirusTotal/Hybrid Analysis) as part of the investigation workflow, not as a separate step.",
+    "Read the same underlying event across three real SIEM schemas — Sentinel/Defender Advanced Hunting, Splunk CIM, and SolarWinds SEM — and recognize the same detection logic under different field names."
+  ]
+}

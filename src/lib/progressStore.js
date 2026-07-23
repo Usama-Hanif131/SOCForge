@@ -23,13 +23,16 @@ export function getProgress(scenarioId) {
   return scenarioStore.readAll()[scenarioId] || { status: 'not-started', bestScore: 0, attempts: 0 };
 }
 
-export function saveAttempt(scenarioId, { score, verdict, query, language }) {
+export function saveAttempt(scenarioId, { score, verdict, query, language, flagCorrect }) {
   const all = scenarioStore.readAll();
   const existing = all[scenarioId] || { status: 'not-started', bestScore: 0, attempts: 0, history: [] };
   const bestScore = Math.max(existing.bestScore, score);
   // Once a scenario has been fully solved, a later lower-scoring retry
-  // shouldn't strip the "completed" badge the user already earned.
-  const status = verdict === 'detected' || existing.status === 'completed' ? 'completed' : 'in-progress';
+  // shouldn't strip the "completed" badge the user already earned. For
+  // scenarios with a flag requirement, "solved" means both the query and the
+  // flag passed together on the same attempt, not either one independently.
+  const solvedThisAttempt = verdict === 'detected' && flagCorrect !== false;
+  const status = solvedThisAttempt || existing.status === 'completed' ? 'completed' : 'in-progress';
 
   all[scenarioId] = {
     ...existing,
@@ -40,8 +43,9 @@ export function saveAttempt(scenarioId, { score, verdict, query, language }) {
     lastLanguage: language,
     lastScore: score,
     lastVerdict: verdict,
+    lastFlagCorrect: flagCorrect,
     completedAt: status === 'completed' ? new Date().toISOString() : existing.completedAt,
-    history: [...(existing.history || []), { score, verdict, timestamp: new Date().toISOString() }],
+    history: [...(existing.history || []), { score, verdict, flagCorrect, timestamp: new Date().toISOString() }],
   };
   scenarioStore.writeAll(all);
   return all[scenarioId];

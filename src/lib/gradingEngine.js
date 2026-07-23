@@ -23,6 +23,10 @@ const FIELD_NAME_ALIASES = {
   ipaddress: ['ipaddress', 'sourceip', 'src_ip', 'clientip'],
   sourceip: ['ipaddress', 'sourceip', 'src_ip', 'clientip'],
   targetusername: ['targetusername', 'user', 'username', 'account'],
+  urldomain: ['urldomain', 'url_domain'],
+  sender: ['sender', 'senderfromaddress', 'src_user'],
+  recipient: ['recipient', 'recipientemailaddress'],
+  attachmenthash: ['attachmenthash', 'sha256', 'file_hash'],
 };
 
 function fieldAliases(fieldName) {
@@ -98,7 +102,34 @@ const LOGIC_CHECKS = {
       text.includes('not exists') ||
       text.includes('not [') ||
       text.includes('is null')),
+
+  // AD brute force: single-account credential guessing, distinct from spray
+  // (which groups by source IP instead — see group_by_source_ip above).
+  group_by_target_user: (text) => hasGroupByField(text, ['targetusername', 'user', 'username', 'account']),
+
+  // Email phishing: bulk suspicious-link campaign detection.
+  filter_suspicious_url_domain: (text) => text.includes('urldomain') || text.includes('domain'),
+  group_by_sender_domain: (text) => hasGroupByField(text, ['sender', 'senderdomain', 'urldomain', 'domain']),
+  bulk_recipient_threshold: (text) =>
+    /(dcount|distinct|dc)\s*\(/.test(text) || (text.includes('count') && NUMERIC_THRESHOLD_RE.test(text)),
+
+  // Email phishing (malicious attachment): pivot on the attachment hash
+  // rather than sender/subject, which vary — same real Emotet loader hash
+  // used across all three platform-authentic log tables for this scenario.
+  filter_by_attachment_hash: (text) =>
+    text.includes('221608d1df1262559e6416acb37d114b0e6c4308e30fcde50b979548f64d709f'),
+  group_by_campaign: (text) =>
+    hasGroupByField(text, ['sender', 'senderfromaddress', 'src_user', 'sha256', 'filehash', 'attachmenthash']),
 };
+
+// CTF-style flag check for scenarios that embed a discoverable flag string in
+// their log data (see scenario.flag). Exact match after trimming surrounding
+// whitespace — flags are meant to be copy-pasted out of a log row, not
+// guessed, so case-insensitivity would just mask genuine typos.
+export function checkFlag(submitted, scenario) {
+  if (!scenario.flag) return true;
+  return (submitted || '').trim() === scenario.flag;
+}
 
 function normalize(text) {
   return (text || '').toLowerCase();
