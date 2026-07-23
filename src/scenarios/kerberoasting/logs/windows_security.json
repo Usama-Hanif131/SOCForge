@@ -1,0 +1,18 @@
+[
+  { "timestamp": "2026-07-21T09:13:04Z", "event_id": 4624, "source_host": "WS-01", "target_user": "m.reyes", "logon_type": "Interactive" },
+  { "timestamp": "2026-07-21T09:16:22Z", "event_id": 4688, "source_host": "WS-01", "target_user": "m.reyes", "process_name": "powershell.exe", "command_line": "powershell.exe -nop -w hidden -enc <base64>" },
+  { "timestamp": "2026-07-21T09:21:03Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "MSSQLSvc/db01.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:21:11Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "HTTP/intranet.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:21:19Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "CIFS/file01.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:21:27Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "MSSQLSvc/reporting.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:21:35Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "LDAP/dc01.corp.local", "ticket_encryption_type": "0x12" },
+  { "timestamp": "2026-07-21T09:21:44Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "MSSQLSvc/backup-sql.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:21:52Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "HTTP/wiki.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:22:00Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "CIFS/svc-share01.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:22:08Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "MSSQLSvc/finance-db.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:22:16Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "HTTP/portal.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:22:24Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "CIFS/dfs01.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:22:32Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.15", "target_user": "m.reyes", "service_name": "MSSQLSvc/hr-db.corp.local", "ticket_encryption_type": "0x17" },
+  { "timestamp": "2026-07-21T09:27:10Z", "event_id": 4689, "source_host": "WS-01", "target_user": "m.reyes", "process_name": "powershell.exe", "note": "Process exited" },
+  { "timestamp": "2026-07-21T09:30:00Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.20", "target_user": "svc_reporting", "service_name": "MSSQLSvc/reporting.corp.local", "ticket_encryption_type": "0x12", "note": "Unrelated normal service ticket request from WS-02 (noise, AES encryption, single request)" }
+]

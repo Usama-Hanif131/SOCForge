@@ -1,0 +1,56 @@
+{
+  "id": "kerberoasting",
+  "title": "Kerberoasting via Abnormal Service Ticket Requests",
+  "difficulty": "intermediate",
+  "category": "identity",
+  "mitre": [
+    { "tactic": "Credential Access", "technique": "T1558.003", "name": "Kerberoasting" }
+  ],
+  "estimated_minutes": 45,
+  "log_sources": ["windows_security", "sentinel"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "briefing": "Microsoft Sentinel raised a medium-severity analytic alert: 'Unusual volume of Kerberos service ticket requests.' The source is WS-01, a standard engineering workstation \u2014 not a server that normally requests many service tickets. Determine whether this is Kerberoasting, identify which service accounts were targeted, and assess whether any of the requested tickets used weak (RC4) encryption \u2014 a strong indicator of an offline cracking attempt.",
+  "network": {
+    "hosts": [
+      { "hostname": "DC01", "ip": "10.10.10.5", "role": "Domain Controller", "zone": "internal" },
+      { "hostname": "FILE01", "ip": "10.10.10.8", "role": "File Server", "zone": "internal" },
+      { "hostname": "WS-01", "ip": "10.10.10.15", "role": "Engineering Workstation", "zone": "internal" },
+      { "hostname": "WS-02", "ip": "10.10.10.20", "role": "Engineering Workstation", "zone": "internal" }
+    ]
+  },
+  "timeline": [
+    { "time": "09:13", "label": "User 'm.reyes' logs into WS-01" },
+    { "time": "09:16", "label": "PowerShell process launched on WS-01 (possible tooling stage)" },
+    { "time": "09:18", "label": "LDAP query against DC01 enumerating accounts with SPNs set" },
+    { "time": "09:21", "label": "First TGS (service ticket) request from WS-01" },
+    { "time": "09:21", "label": "11 additional TGS requests within 90 seconds \u2014 abnormal burst" },
+    { "time": "09:23", "label": "Multiple tickets requested using RC4 (0x17) encryption, a downgrade from AES" },
+    { "time": "09:27", "label": "PowerShell process on WS-01 exits" }
+  ],
+  "expected_detection": {
+    "required_fields": ["EventID:4769", "TicketEncryptionType", "TargetUserName", "IpAddress"],
+    "required_logic": ["filter_service_ticket_requests", "filter_rc4_encryption", "group_by_requesting_host_or_user", "abnormal_volume_threshold"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4769\n| where TicketEncryptionType == \"0x17\"\n| where TimeGenerated > ago(1h)\n| summarize RequestCount = count(), Services = make_set(ServiceName) by IpAddress, TargetUserName\n| where RequestCount > 5",
+      "spl": "index=windows_security EventCode=4769 TicketEncryptionType=\"0x17\"\n| stats count as RequestCount, values(ServiceName) as Services by SourceIP, TargetUserName\n| where RequestCount > 5",
+      "solarwinds": "SELECT SourceIP, TargetUserName, COUNT(*) AS RequestCount\nFROM SecurityEvents\nWHERE EventID = 4769 AND TicketEncryptionType = '0x17'\nGROUP BY SourceIP, TargetUserName\nHAVING RequestCount > 5"
+    }
+  },
+  "hints": [
+    "Kerberoasting shows up as Event ID 4769 (Kerberos Service Ticket Request) in Windows Security logs.",
+    "The strongest signal isn't volume alone \u2014 check the TicketEncryptionType field. RC4 (0x17) is a red flag when AES is expected.",
+    "Group requests by requesting IP/user and count distinct services requested in a short time window.",
+    "Cross-reference the requesting host (WS-01) with its normal behavior \u2014 workstations don't normally request many service tickets."
+  ],
+  "iocs": [
+    { "type": "host", "value": "WS-01" },
+    { "type": "ip", "value": "10.10.10.15" },
+    { "type": "user", "value": "m.reyes" },
+    { "type": "service", "value": "MSSQLSvc/db01.corp.local" }
+  ],
+  "learning_outcomes": [
+    "Recognize Kerberoasting through the combination of ticket volume and encryption downgrade.",
+    "Understand why RC4 (0x17) is a stronger indicator than request count alone.",
+    "Practice pivoting from a generic Sentinel analytic alert into raw Windows Security log evidence."
+  ]
+}

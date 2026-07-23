@@ -1,0 +1,16 @@
+[
+  {
+    "TimeGenerated": "2026-07-21T09:16:00Z",
+    "AlertName": "Unusual volume of Kerberos service ticket requests",
+    "Severity": "Medium",
+    "Entities": { "Host": "WS-01", "Account": "m.reyes", "IP": "10.10.10.15" },
+    "Description": "12 distinct Kerberos TGS requests observed from a single host within a 90 second window, exceeding the baseline for this host type."
+  },
+  {
+    "TimeGenerated": "2026-07-21T09:23:00Z",
+    "AlertName": "Kerberos ticket encryption downgrade detected",
+    "Severity": "Medium",
+    "Entities": { "Host": "WS-01", "Account": "m.reyes", "IP": "10.10.10.15" },
+    "Description": "11 of 12 requested service tickets used RC4-HMAC (0x17) encryption instead of the domain-preferred AES256, consistent with an offline ticket-cracking preparation step."
+  }
+]

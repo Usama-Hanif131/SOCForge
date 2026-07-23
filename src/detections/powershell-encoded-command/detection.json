@@ -1,0 +1,113 @@
+{
+  "id": "powershell-encoded-command",
+  "title": "Suspicious PowerShell: Encoded Command Execution",
+  "difficulty": "intermediate",
+  "category": "endpoint",
+  "technique": { "tactic": "Execution", "technique": "T1059.001", "name": "PowerShell" },
+  "context": "Attackers frequently launch PowerShell with -EncodedCommand (or its short form -enc) to pass a Base64-encoded script on the command line, obfuscating it from casual log review and simple string-based detections. Your job: write a detection rule against process-creation logs that flags this behavior. It needs to be broad enough to catch real abuse, but narrow enough that it doesn't drown the SOC in noise from legitimate admin tooling that does the same thing for benign reasons.",
+  "available_log_sources": [
+    {
+      "source": "windows_security",
+      "description": "Process creation events (Event ID 4688)",
+      "fields": ["EventID", "SourceHost", "TargetUser", "ProcessName", "ParentProcessName", "CommandLine"]
+    }
+  ],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "expected_detection": {
+    "required_fields": ["EventID:4688", "ProcessName", "CommandLine"],
+    "required_logic": ["filter_powershell_process", "filter_encoded_flag"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4688\n| where ProcessName has \"powershell.exe\"\n| where CommandLine has \"-enc\" or CommandLine has \"-EncodedCommand\"\n| project TimeGenerated, SourceHost, TargetUser, ParentProcessName, CommandLine",
+      "spl": "index=windows_security EventCode=4688 ProcessName=\"*powershell.exe\"\n| search CommandLine=\"*-enc*\" OR CommandLine=\"*-EncodedCommand*\"\n| table _time, SourceHost, TargetUser, ParentProcessName, CommandLine",
+      "solarwinds": "SELECT TimeGenerated, SourceHost, TargetUser, ParentProcessName, CommandLine\nFROM ProcessEvents\nWHERE EventID = 4688\n  AND ProcessName LIKE '%powershell.exe'\n  AND (CommandLine LIKE '%-enc%' OR CommandLine LIKE '%-EncodedCommand%')"
+    }
+  },
+  "sample_logs": [
+    {
+      "timestamp": "2026-08-03T14:02:11Z",
+      "event_id": 4688,
+      "source_host": "WS-14",
+      "target_user": "n.diaz",
+      "process_name": "powershell.exe",
+      "parent_process_name": "winword.exe",
+      "command_line": "powershell.exe -nop -w hidden -enc SQBFAFgAIAAoAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABOAGUAdAAuAFcAZQBiAEMA"
+    },
+    {
+      "timestamp": "2026-08-03T14:02:15Z",
+      "event_id": 4688,
+      "source_host": "WS-14",
+      "target_user": "n.diaz",
+      "process_name": "conhost.exe",
+      "parent_process_name": "powershell.exe",
+      "command_line": "\\??\\C:\\Windows\\system32\\conhost.exe 0xffffffff -ForceV1"
+    },
+    {
+      "timestamp": "2026-08-03T09:15:40Z",
+      "event_id": 4688,
+      "source_host": "WS-22",
+      "target_user": "r.kellerman",
+      "process_name": "powershell.exe",
+      "parent_process_name": "cmd.exe",
+      "command_line": "powershell.exe -File C:\\Scripts\\daily-cleanup.ps1"
+    },
+    {
+      "timestamp": "2026-08-03T11:47:02Z",
+      "event_id": 4688,
+      "source_host": "WS-09",
+      "target_user": "SYSTEM",
+      "process_name": "powershell.exe",
+      "parent_process_name": "ccmexec.exe",
+      "command_line": "powershell.exe -NoProfile -EncodedCommand JABQAHIAbwBnAHIAZQBzAHMAUAByAGUAZgBlAHIAZQBuAGMAZQAgAD0AIAAnAFMAaQBsAGUAbgB0AGwAeQAnAA=="
+    },
+    {
+      "timestamp": "2026-08-03T11:47:05Z",
+      "event_id": 4688,
+      "source_host": "WS-09",
+      "target_user": "SYSTEM",
+      "process_name": "msiexec.exe",
+      "parent_process_name": "powershell.exe",
+      "command_line": "msiexec.exe /i C:\\Windows\\ccmcache\\app-package.msi /quiet"
+    },
+    {
+      "timestamp": "2026-08-03T16:30:18Z",
+      "event_id": 4688,
+      "source_host": "WS-14",
+      "target_user": "n.diaz",
+      "process_name": "rundll32.exe",
+      "parent_process_name": "powershell.exe",
+      "command_line": "rundll32.exe shell32.dll,ShellExec_RunDLL cmd.exe /c whoami"
+    },
+    {
+      "timestamp": "2026-08-03T08:05:00Z",
+      "event_id": 4624,
+      "source_host": "WS-22",
+      "target_user": "r.kellerman",
+      "logon_type": "Interactive"
+    },
+    {
+      "timestamp": "2026-08-03T13:58:50Z",
+      "event_id": 4624,
+      "source_host": "WS-14",
+      "target_user": "n.diaz",
+      "logon_type": "Interactive"
+    }
+  ],
+  "false_positives": [
+    {
+      "trigger": "SCCM/Intune (running as SYSTEM under ccmexec.exe) deploying configuration via -EncodedCommand as part of normal software packaging",
+      "sample_index": 3,
+      "mitigation": "Allow-list known management-tool parent processes (ccmexec.exe, IntuneManagementExtension.exe, GPScript.exe) or exclude SYSTEM-context launches from a dedicated management host list, rather than excluding -EncodedCommand entirely."
+    },
+    {
+      "trigger": "A scheduled maintenance script invoked with a plain -File argument, no encoding at all",
+      "sample_index": 2,
+      "mitigation": "This one shouldn't be a false positive if your rule specifically requires the -enc/-EncodedCommand flag rather than matching on 'powershell.exe' alone — if it's flagging, your filter is too broad."
+    }
+  ],
+  "hints": [
+    "Start from Event ID 4688 (process creation) and narrow to processes named powershell.exe.",
+    "The command-line flag is the real signal here — look for '-enc' or '-EncodedCommand' specifically, not just any PowerShell launch.",
+    "Watch out for over-matching: a rule that fires on every powershell.exe launch (like the daily-cleanup script) will bury real alerts in noise.",
+    "SCCM/Intune legitimately uses -EncodedCommand under SYSTEM via management-tool parent processes — decide how your rule should treat that before shipping it."
+  ]
+}

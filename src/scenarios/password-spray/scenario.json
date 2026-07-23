@@ -1,0 +1,51 @@
+{
+  "id": "password-spray",
+  "title": "Password Spray Against VPN Gateway",
+  "difficulty": "beginner",
+  "category": "identity",
+  "mitre": [
+    { "tactic": "Credential Access", "technique": "T1110.003", "name": "Password Spraying" }
+  ],
+  "estimated_minutes": 20,
+  "log_sources": ["windows_security"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "briefing": "It's 06:40 AM. Your SIEM fired a low-priority alert: an unusual number of failed logins against the corporate VPN gateway over the last hour. No single account looks locked out from repeated attempts \u2014 but something feels off about the pattern. Investigate whether this is a password spray attack, and if so, identify which accounts were targeted and whether any attempt succeeded.",
+  "network": {
+    "hosts": [
+      { "hostname": "VPN-GW01", "ip": "203.0.113.10", "role": "VPN Gateway", "zone": "dmz" },
+      { "hostname": "DC01", "ip": "10.10.10.5", "role": "Domain Controller", "zone": "internal" },
+      { "hostname": "EXT-HOST-24", "ip": "198.51.100.24", "role": "External host (unattributed)", "zone": "external" }
+    ]
+  },
+  "timeline": [
+    { "time": "05:58", "label": "First failed login attempt from 198.51.100.24" },
+    { "time": "06:02", "label": "Failed attempts spread across 14 distinct usernames" },
+    { "time": "06:15", "label": "Attempt rate: 1 login per account per 3 minutes (spray pattern)" },
+    { "time": "06:31", "label": "Successful login: user 'j.arnold' from 198.51.100.24" },
+    { "time": "06:33", "label": "New VPN session established for j.arnold" }
+  ],
+  "expected_detection": {
+    "required_fields": ["EventID:4625", "IpAddress", "TargetUserName"],
+    "required_logic": ["filter_failed_logons", "group_by_source_ip", "distinct_user_threshold"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4625\n| where TimeGenerated > ago(2h)\n| summarize FailedUsers = dcount(TargetUserName), Attempts = count() by IpAddress\n| where FailedUsers > 10",
+      "spl": "index=windows_security EventCode=4625\n| stats dc(TargetUserName) as FailedUsers, count as Attempts by SourceIP\n| where FailedUsers > 10",
+      "solarwinds": "SELECT SourceIP, COUNT(DISTINCT TargetUserName) AS FailedUsers, COUNT(*) AS Attempts\nFROM SecurityEvents\nWHERE EventID = 4625\nGROUP BY SourceIP\nHAVING FailedUsers > 10"
+    }
+  },
+  "hints": [
+    "Password spray looks different from brute force: few attempts PER account, but MANY accounts from the SAME source.",
+    "Filter Windows logon failures (Event ID 4625) and group by source IP address.",
+    "Count distinct target usernames per source IP \u2014 a spray attack shows a high distinct-user count with low attempts-per-user.",
+    "Once you find the spraying IP, check for any Event ID 4624 (successful logon) from that same IP afterward \u2014 that's your real incident."
+  ],
+  "iocs": [
+    { "type": "ip", "value": "198.51.100.24" },
+    { "type": "user", "value": "j.arnold" }
+  ],
+  "learning_outcomes": [
+    "Distinguish password spraying from traditional brute force by attempt distribution.",
+    "Use aggregation (distinct count) rather than raw filtering to surface the pattern.",
+    "Correlate a successful logon event to a prior spray pattern to scope real impact."
+  ]
+}

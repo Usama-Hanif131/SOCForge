@@ -1,0 +1,8 @@
+[
+  { "timestamp": "2026-06-30T14:02:00Z", "event_id": 4688, "source_host": "FILE01", "target_user": "SYSTEM", "process_name": "ntdsutil.exe", "note": "Prior incident: NTDS.dit extraction observed during original IR case, 3 weeks ago" },
+  { "timestamp": "2026-07-21T02:11:03Z", "event_id": 4769, "source_host": "DC01", "ip_address": "10.10.10.77", "target_user": "administrator", "service_name": "CIFS/dc01.corp.local", "ticket_encryption_type": "0x12", "ticket_lifetime_hours": 87600, "note": "10-year ticket lifetime \u2014 far outside normal 10h domain policy" },
+  { "timestamp": "2026-07-21T02:13:41Z", "event_id": 5140, "source_host": "DC01", "ip_address": "10.10.10.77", "target_user": "administrator", "share_name": "C$", "note": "Admin share access from decommissioned host WS-DECOM-07" },
+  { "timestamp": "2026-07-21T02:15:12Z", "event_id": 4663, "source_host": "DC01", "ip_address": "10.10.10.77", "target_user": "administrator", "object_name": "C:\\Windows\\NTDS\\ntds_backup.dit", "access": "ReadData", "note": "Attempted access to NTDS backup" },
+  { "timestamp": "2026-07-21T02:19:00Z", "event_id": 4634, "source_host": "DC01", "ip_address": "10.10.10.77", "target_user": "administrator", "note": "Session logoff / ticket use ended" },
+  { "timestamp": "2026-07-21T03:00:00Z", "event_id": 4768, "source_host": "DC01", "ip_address": "10.10.10.20", "target_user": "svc_backup", "ticket_encryption_type": "0x12", "ticket_lifetime_hours": 10, "note": "Unrelated legitimate TGT request from WS-02, normal 10h lifetime (noise)" }
+]

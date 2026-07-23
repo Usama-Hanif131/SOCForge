@@ -1,0 +1,57 @@
+{
+  "id": "golden-ticket",
+  "title": "Golden Ticket: Domain Persistence After a Breach",
+  "difficulty": "advanced",
+  "category": "identity",
+  "mitre": [
+    { "tactic": "Credential Access", "technique": "T1558.001", "name": "Golden Ticket" },
+    { "tactic": "Privilege Escalation", "technique": "T1078.002", "name": "Valid Accounts: Domain Accounts" }
+  ],
+  "estimated_minutes": 60,
+  "log_sources": ["windows_security", "sentinel"],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "briefing": "Three weeks ago your team handled a ransomware precursor incident on FILE01 and believed it was fully contained. Today, Sentinel flagged an anomaly: a Kerberos TGT was used to access DC01 from a host that was decommissioned during the original incident response \u2014 and the account tied to the ticket shows no corresponding logon event. This is a classic Golden Ticket signature: a forged TGT built from the stolen KRBTGT hash, bypassing normal authentication entirely. Determine the scope of persistent access and whether the KRBTGT account needs emergency rotation.",
+  "network": {
+    "hosts": [
+      { "hostname": "DC01", "ip": "10.10.10.5", "role": "Domain Controller", "zone": "internal" },
+      { "hostname": "FILE01", "ip": "10.10.10.8", "role": "File Server (prior IR case)", "zone": "internal" },
+      { "hostname": "WS-DECOM-07", "ip": "10.10.10.77", "role": "Decommissioned workstation, still on VLAN", "zone": "internal" },
+      { "hostname": "ATTACKER-C2", "ip": "45.33.22.11", "role": "Suspected external C2 (from prior case)", "zone": "external" }
+    ]
+  },
+  "timeline": [
+    { "time": "Day 0", "label": "(Prior incident) FILE01 compromised; NTDS.dit and KRBTGT hash suspected exfiltrated during IR" },
+    { "time": "Day 21, 02:11", "label": "TGS request against DC01 using a Kerberos ticket with a 10-year lifetime (abnormal)" },
+    { "time": "Day 21, 02:11", "label": "No preceding 4768 (TGT request) or 4624 (interactive logon) event for this session \u2014 ticket appeared without normal issuance" },
+    { "time": "Day 21, 02:13", "label": "Ticket used to access DC01 admin share (C$) from WS-DECOM-07" },
+    { "time": "Day 21, 02:15", "label": "Attempted access to NTDS.dit backup location" },
+    { "time": "Day 21, 02:19", "label": "Session terminated; no further activity observed" }
+  ],
+  "expected_detection": {
+    "required_fields": ["EventID:4769", "TicketLifetime", "TargetUserName", "IpAddress"],
+    "required_logic": ["filter_service_ticket_requests", "abnormal_ticket_lifetime", "correlate_missing_tgt_request", "flag_decommissioned_host_activity"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4769\n| where TicketLifetime > 8h\n| join kind=leftanti (\n    SecurityEvent | where EventID == 4768\n) on TargetUserName\n| where IpAddress == \"10.10.10.77\"\n| project TimeGenerated, IpAddress, TargetUserName, ServiceName, TicketLifetime",
+      "spl": "index=windows_security EventCode=4769 TicketLifetime>8\n| where NOT [search index=windows_security EventCode=4768 | fields TargetUserName]\n| where SourceIP=\"10.10.10.77\"\n| table _time, SourceIP, TargetUserName, ServiceName, TicketLifetime",
+      "solarwinds": "SELECT s.TimeGenerated, s.IpAddress, s.TargetUserName, s.ServiceName, s.TicketLifetime\nFROM SecurityEvents s\nWHERE s.EventID = 4769\n  AND s.TicketLifetime > 8\n  AND s.IpAddress = '10.10.10.77'\n  AND NOT EXISTS (\n    SELECT 1 FROM SecurityEvents t\n    WHERE t.EventID = 4768 AND t.TargetUserName = s.TargetUserName\n  )"
+    }
+  },
+  "hints": [
+    "A Golden Ticket is a forged TGT, so it skips the normal TGT-request step. Look for Event ID 4769 (service ticket use) with no matching prior 4768 (TGT request) for that session.",
+    "Check the ticket lifetime field \u2014 default domain policy is typically 10 hours; forged tickets are often set to unusually long lifetimes (attackers frequently default tooling to 10 years).",
+    "Cross-reference the source host against your asset inventory \u2014 activity from a decommissioned host is itself a strong indicator.",
+    "This scenario spans two 'incidents' \u2014 the real story is that the original breach 3 weeks ago wasn't fully remediated (KRBTGT hash was never rotated)."
+  ],
+  "iocs": [
+    { "type": "host", "value": "WS-DECOM-07" },
+    { "type": "ip", "value": "10.10.10.77" },
+    { "type": "user", "value": "administrator (forged ticket)" },
+    { "type": "artifact", "value": "TGT lifetime = 10 years" }
+  ],
+  "learning_outcomes": [
+    "Recognize Golden Ticket activity via the absence of a correlating TGT request event.",
+    "Understand ticket lifetime as a forensic artifact distinguishing forged from legitimate Kerberos tickets.",
+    "Practice multi-stage investigation: connecting a 'new' alert back to an earlier, incompletely remediated incident.",
+    "Understand why KRBTGT password rotation (twice) is the required remediation after credential theft of this type."
+  ]
+}

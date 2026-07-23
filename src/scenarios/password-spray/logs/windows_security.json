@@ -1,0 +1,19 @@
+[
+  { "timestamp": "2026-07-21T05:58:02Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "a.chen", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:01:14Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "b.diaz", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:04:27Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "c.evans", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:07:39Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "d.foster", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:10:51Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "e.grant", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:14:03Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "f.huang", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:17:15Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "g.ibrahim", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:20:28Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "h.jones", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:22:41Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "i.khan", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:24:53Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "j.arnold", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:26:05Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "k.lopez", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:27:19Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "l.moore", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:28:33Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "m.nguyen", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:29:47Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "n.owens", "failure_reason": "Bad password" },
+  { "timestamp": "2026-07-21T06:31:12Z", "event_id": 4624, "source_host": "VPN-GW01", "source_ip": "198.51.100.24", "target_user": "j.arnold", "logon_type": "VPN", "note": "Successful logon following prior failed attempt" },
+  { "timestamp": "2026-07-21T06:33:02Z", "event_id": 4624, "source_host": "VPN-GW01", "source_ip": "10.20.30.40", "target_user": "r.patel", "logon_type": "VPN", "note": "Unrelated legitimate remote employee login (noise)" },
+  { "timestamp": "2026-07-21T06:40:55Z", "event_id": 4625, "source_host": "VPN-GW01", "source_ip": "203.0.113.201", "target_user": "s.wong", "failure_reason": "Bad password", "note": "Unrelated single failed login (noise, not part of spray pattern)" }
+]

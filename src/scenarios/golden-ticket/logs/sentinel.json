@@ -1,0 +1,16 @@
+[
+  {
+    "TimeGenerated": "2026-07-21T02:12:00Z",
+    "AlertName": "Kerberos ticket used without matching authentication event",
+    "Severity": "High",
+    "Entities": { "Host": "WS-DECOM-07", "Account": "administrator", "IP": "10.10.10.77" },
+    "Description": "A Kerberos service ticket was presented to DC01 with no corresponding TGT request in the preceding 24 hours for this account/session, and the source host is flagged as decommissioned in asset inventory."
+  },
+  {
+    "TimeGenerated": "2026-07-21T02:14:00Z",
+    "AlertName": "Anomalous Kerberos ticket lifetime",
+    "Severity": "High",
+    "Entities": { "Host": "WS-DECOM-07", "Account": "administrator", "IP": "10.10.10.77" },
+    "Description": "Ticket lifetime of 87600 hours (10 years) observed, far exceeding domain Kerberos policy maximum of 10 hours."
+  }
+]

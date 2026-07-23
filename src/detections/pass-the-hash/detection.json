@@ -1,0 +1,60 @@
+{
+  "id": "pass-the-hash",
+  "title": "Pass-the-Hash: NTLM Lateral Movement",
+  "difficulty": "intermediate",
+  "category": "identity",
+  "technique": { "tactic": "Lateral Movement", "technique": "T1550.002", "name": "Pass the Hash" },
+  "context": "An attacker who has dumped an NTLM hash (via Mimikatz or similar) doesn't need the plaintext password — they can authenticate directly with the hash, which shows up as an NTLM network logon (Logon Type 3) rather than the Kerberos ticket you'd normally expect on a healthy domain. The tell isn't any single logon; it's an account that doesn't normally rely on NTLM suddenly authenticating to several different hosts in a short window. Write a rule that surfaces that pattern — and think about what legitimate NTLM-heavy traffic (backup agents, remote support tooling) will do to it.",
+  "available_log_sources": [
+    {
+      "source": "windows_security",
+      "description": "Logon events (Event ID 4624)",
+      "fields": ["EventID", "SourceHost", "TargetUserName", "LogonType", "AuthenticationPackageName"]
+    }
+  ],
+  "supported_languages": ["kql", "spl", "solarwinds"],
+  "expected_detection": {
+    "required_fields": ["EventID:4624", "LogonType", "AuthenticationPackageName", "TargetUserName"],
+    "required_logic": ["filter_ntlm_logon", "group_by_requesting_host_or_user", "distinct_count_threshold"],
+    "reference_query": {
+      "kql": "SecurityEvent\n| where EventID == 4624\n| where LogonType == 3\n| where AuthenticationPackageName == \"NTLM\"\n| where TimeGenerated > ago(1h)\n| summarize DistinctHosts = dcount(SourceHost) by TargetUserName\n| where DistinctHosts > 3",
+      "spl": "index=windows_security EventCode=4624 LogonType=3 AuthenticationPackageName=\"NTLM\"\n| stats dc(SourceHost) as DistinctHosts by TargetUserName\n| where DistinctHosts > 3",
+      "solarwinds": "SELECT TargetUserName, COUNT(DISTINCT SourceHost) AS DistinctHosts\nFROM SecurityEvents\nWHERE EventID = 4624 AND LogonType = 3 AND AuthenticationPackageName = 'NTLM'\nGROUP BY TargetUserName\nHAVING DistinctHosts > 3"
+    }
+  },
+  "sample_logs": [
+    { "timestamp": "2026-08-04T02:11:03Z", "event_id": 4624, "source_host": "WS-03", "target_user": "j.mercer", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T02:14:22Z", "event_id": 4624, "source_host": "WS-11", "target_user": "j.mercer", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T02:16:47Z", "event_id": 4624, "source_host": "FILE01", "target_user": "j.mercer", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T02:19:05Z", "event_id": 4624, "source_host": "APP-02", "target_user": "j.mercer", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T02:21:38Z", "event_id": 4624, "source_host": "DB01", "target_user": "j.mercer", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T01:00:12Z", "event_id": 4624, "source_host": "FILE01", "target_user": "svc_backup_agent", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T01:04:50Z", "event_id": 4624, "source_host": "APP-02", "target_user": "svc_backup_agent", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T01:09:33Z", "event_id": 4624, "source_host": "DB01", "target_user": "svc_backup_agent", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T01:14:07Z", "event_id": 4624, "source_host": "WS-11", "target_user": "svc_backup_agent", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T14:02:00Z", "event_id": 4624, "source_host": "WS-05", "target_user": "h.oduya", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T14:20:15Z", "event_id": 4624, "source_host": "WS-06", "target_user": "h.oduya", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T15:01:44Z", "event_id": 4624, "source_host": "WS-07", "target_user": "h.oduya", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T15:33:29Z", "event_id": 4624, "source_host": "WS-08", "target_user": "h.oduya", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T09:00:00Z", "event_id": 4624, "source_host": "PRINT-01", "target_user": "r.alvarez", "logon_type": 3, "authentication_package_name": "NTLM" },
+    { "timestamp": "2026-08-04T08:45:00Z", "event_id": 4624, "source_host": "WS-03", "target_user": "j.mercer", "logon_type": 2, "authentication_package_name": "Negotiate" }
+  ],
+  "false_positives": [
+    {
+      "trigger": "A backup service account (svc_backup_agent) authenticating via NTLM to every host it backs up, every night — NTLM is often unavoidable for backup agents reaching non-domain-joined or cross-forest targets.",
+      "sample_index": 5,
+      "mitigation": "Baseline and allow-list known backup/monitoring service accounts, or require the distinct-host burst to happen outside their documented backup window."
+    },
+    {
+      "trigger": "A helpdesk/remote-support account legitimately touching several workstations via NTLM in one shift while resolving tickets.",
+      "sample_index": 9,
+      "mitigation": "Correlate against the ticketing system, or scope the rule to non-helpdesk account groups / raise the threshold for accounts tagged as support staff."
+    }
+  ],
+  "hints": [
+    "Pass-the-hash logons are NTLM (not Kerberos), Logon Type 3 (network), Event ID 4624.",
+    "One NTLM logon means nothing — service accounts and legacy systems use NTLM legitimately all the time. The signal is an account touching several distinct hosts in a short window.",
+    "Group by the account and count distinct destination hosts, then apply a threshold — a single legitimate NTLM fallback to one legacy host shouldn't fire this rule.",
+    "Before shipping the rule, think about who else authenticates to many hosts via NTLM as their normal job: backup software and remote-support staff are the classic false positives here."
+  ]
+}
