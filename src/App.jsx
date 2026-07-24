@@ -2,9 +2,12 @@ import { Routes, Route, Link, NavLink } from 'react-router-dom';
 import Dashboard from './pages/Dashboard.jsx';
 import ScenarioLibrary from './pages/ScenarioLibrary.jsx';
 import ScenarioBriefing from './pages/ScenarioBriefing.jsx';
+import ScenarioWriteup from './pages/ScenarioWriteup.jsx';
 import Investigate from './pages/Investigate.jsx';
 import Report from './pages/Report.jsx';
 import Playground from './pages/Playground.jsx';
+import Learn from './pages/Learn.jsx';
+import LessonDetail from './pages/LessonDetail.jsx';
 import DetectionBuilder from './pages/DetectionBuilder.jsx';
 import DetectionBuilderWorkspace from './pages/DetectionBuilderWorkspace.jsx';
 
@@ -23,6 +26,7 @@ function NavBar() {
         </Link>
         <nav className="flex items-center gap-1">
           <NavLink to="/" end className={linkClass}>Dashboard</NavLink>
+          <NavLink to="/learn" className={linkClass}>Learn</NavLink>
           <NavLink to="/scenarios" className={linkClass}>Scenarios</NavLink>
           <NavLink to="/detection-builder" className={linkClass}>Detection Builder</NavLink>
           <NavLink to="/playground" className={linkClass}>Playground</NavLink>
@@ -39,8 +43,11 @@ export default function App() {
       <main className="flex-1">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/learn" element={<Learn />} />
+          <Route path="/learn/:trackId/:lessonId" element={<LessonDetail />} />
           <Route path="/scenarios" element={<ScenarioLibrary />} />
           <Route path="/scenarios/:id" element={<ScenarioBriefing />} />
+          <Route path="/scenarios/:id/writeup" element={<ScenarioWriteup />} />
           <Route path="/scenarios/:id/investigate" element={<Investigate />} />
           <Route path="/scenarios/:id/report" element={<Report />} />
           <Route path="/detection-builder" element={<DetectionBuilder />} />

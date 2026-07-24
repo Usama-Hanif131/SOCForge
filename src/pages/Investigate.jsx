@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { getScenario, getAllLogsForScenario } from '../scenarios/index.js';
 import { runQuery } from '../lib/queryEngine.js';
 import { gradeQuery, checkFlag } from '../lib/gradingEngine.js';
@@ -77,6 +77,15 @@ export default function Investigate() {
           <div className="text-xs text-slate-500">Investigating</div>
           <h1 className="text-lg font-semibold text-slate-100">{scenario.title}</h1>
         </div>
+        {scenario.writeup && (
+          <Link
+            to={`/scenarios/${scenario.id}/writeup`}
+            title="Completely lost? See the full walkthrough and solution."
+            className="text-xs text-slate-500 hover:text-signal-medium border border-base-700 hover:border-signal-medium/40 rounded-md px-2.5 py-1.5 mr-3 transition-colors shrink-0"
+          >
+            🆘 Completely lost? Full writeup
+          </Link>
+        )}
         {scenario.language_log_source ? (
           <div className="text-xs text-slate-500 font-mono text-right">
             Table: <span className="text-slate-300">{scenario.language_table_label?.[language] || activeSource}</span>

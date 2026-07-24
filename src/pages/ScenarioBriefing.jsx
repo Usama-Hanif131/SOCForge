@@ -45,12 +45,23 @@ export default function ScenarioBriefing() {
         </ul>
       </div>
 
-      <Link
-        to={`/scenarios/${scenario.id}/investigate`}
-        className="inline-block mt-8 px-5 py-2.5 rounded-md bg-accent text-base-950 font-medium text-sm hover:bg-accent/90 transition-colors"
-      >
-        Begin Investigation →
-      </Link>
+      <div className="mt-8 flex items-center gap-3">
+        <Link
+          to={`/scenarios/${scenario.id}/investigate`}
+          className="inline-block px-5 py-2.5 rounded-md bg-accent text-base-950 font-medium text-sm hover:bg-accent/90 transition-colors"
+        >
+          Begin Investigation →
+        </Link>
+        {scenario.writeup && (
+          <Link
+            to={`/scenarios/${scenario.id}/writeup`}
+            title="Contains the full solution and analysis"
+            className="inline-block px-4 py-2.5 rounded-md border border-base-600 text-slate-400 font-medium text-sm hover:bg-base-800 hover:text-slate-200 transition-colors"
+          >
+            📖 Read Full Writeup <span className="text-slate-600">(spoilers)</span>
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

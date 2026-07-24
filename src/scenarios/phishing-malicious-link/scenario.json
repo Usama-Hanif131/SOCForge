@@ -49,5 +49,41 @@
     "Recognize bulk phishing campaigns via sender-to-recipient fan-out rather than single-message inspection.",
     "Use the link's destination domain as a stable pivot even when subject lines and sender display names vary.",
     "Distinguish 'received' from 'clicked' from 'credential submitted' to correctly scope real user impact."
-  ]
+  ],
+  "writeup": {
+    "overview": "This is a bulk credential-harvesting phishing campaign impersonating IT helpdesk — a classic pretext because 'unusual sign-in activity, click here to verify' creates urgency while looking like routine security hygiene. The investigation isn't really about the one email that got clicked; it's about establishing the full scope of the campaign (who else received it) and the full chain of user impact (received → clicked → credentials submitted), since each stage represents a different remediation action.",
+    "attacker_narrative": [
+      "The attacker registers a lookalike domain, 'paypa1-secure-verify.com' — note the '1' substituted for an 'l', a classic homograph/typosquat trick designed to survive a quick visual scan of the sender address.",
+      "They send a templated email spoofing IT helpdesk, warning of 'unusual sign-in activity,' to a first mailbox at 08:02, then to 12 more mailboxes across Finance and IT within 2 minutes — a fast, bulk send that a real internal helpdesk email would never produce (real IT communications don't fan out to a curated list of Finance/IT staff within 2 minutes with byte-identical content).",
+      "SPF and DKIM both fail for the sending domain, which is a strong automatic signal that should have been caught by mail flow rules alone — a reminder that authentication-protocol failures are often the first, cheapest detection layer, before any behavioral analysis is needed.",
+      "At 08:11, j.arnold in Finance clicks the embedded link, lands on a spoofed login page, and at 08:14 submits real credentials — completing the attacker's actual objective. Everything before this point (the bulk send) was reconnaissance-adjacent noise; this moment is the real impact event."
+    ],
+    "investigation_walkthrough": [
+      { "step": "1. Confirm this isn't an isolated email", "detail": "The alert says 'bulk correlation' — the first investigative task is proving that by finding every mailbox that received the identical (or near-identical) payload, not just the one that triggered escalation." },
+      { "step": "2. Pivot on the link destination, not the subject or sender name", "detail": "Attackers vary subject lines and display names across sends specifically to evade naive filters, but reusing the payload domain is common because standing up new phishing infrastructure per email is expensive. UrlDomain is a stable artifact across every copy of this campaign." },
+      { "step": "3. Aggregate by sender and count distinct recipients", "detail": "A real internal email (even a mass IT announcement) still comes from a known internal sender to an expected distribution list. A campaign from an unfamiliar or spoofed sender fanning out to a dozen-plus mailboxes within minutes is the fan-out pattern that separates 'campaign' from 'one weird email.'" },
+      { "step": "4. Segment by action taken, not just delivery", "detail": "Received, clicked, and credential-submitted are three very different severities. Most recipients likely just received and ignored it (or reported it) — that's a training/awareness note. Anyone who clicked needs their browsing/session activity reviewed. Anyone who submitted credentials needs an immediate password reset and session invalidation." },
+      { "step": "5. Confirm authentication-protocol failures as supporting evidence", "detail": "SPF/DKIM failures on the sending domain are strong corroborating evidence that this wasn't a legitimate internal or partner email — worth citing in the report as an independent confirmation alongside the domain/fan-out analysis." },
+      { "step": "6. Scope real impact precisely", "detail": "The end deliverable of this investigation is a specific, actionable list: exactly which recipients need a password reset (credential submitters), which need a closer endpoint/session review (clickers), and which need no action beyond standard phishing-report acknowledgment (recipients who didn't interact)." }
+    ],
+    "query_breakdown": {
+      "kql": "`EmailEvents | where UrlDomain == \"paypa1-secure-verify.com\"` filters to the campaign's specific payload domain. `summarize Recipients = dcount(Recipient), Attempts = count() by Sender` gives both the distinct-recipient fan-out and raw message count per sender. `where Recipients > 5` is the bulk-campaign threshold that separates a targeted spearphish (1-2 recipients) from a bulk campaign.",
+      "spl": "`index=email_gateway url_domain=\"paypa1-secure-verify.com\" | stats dc(Recipient) as Recipients, count as Attempts by Sender` mirrors the same aggregation in SPL, using dc() for the distinct-recipient count.",
+      "solarwinds": "`WHERE UrlDomain = 'paypa1-secure-verify.com' GROUP BY Sender HAVING Recipients > 5` applies the identical logic with standard SQL aggregation and a HAVING clause on the derived Recipients count."
+    },
+    "why_it_works": "Subject lines, sender display names, and even the visible 'From' address are trivial for an attacker to vary across a campaign, but the actual phishing infrastructure (the domain the link points to) is comparatively expensive and slow to stand up — attackers reuse it across an entire campaign, sometimes across multiple campaigns. Pivoting detection on that domain, rather than on message content, produces a query that's resistant to the exact kind of surface-level variation attackers use to evade naive keyword or subject-line filters.",
+    "common_mistakes": [
+      "Filtering on subject line text — this only catches the first wave before an attacker rotates the wording, and misses variants entirely.",
+      "Treating all 13 recipients as equally impacted — conflating 'received an email' with 'account compromised' either causes alert fatigue (over-escalating everyone) or under-response (missing that j.arnold specifically needs an emergency reset).",
+      "Ignoring the SPF/DKIM failure as a separate, cheap detection layer that could catch similar campaigns even when the payload domain is brand new and not yet on any pivot list."
+    ],
+    "remediation": [
+      "Force an immediate password reset and session/token invalidation for j.arnold, since credentials were confirmed submitted to the attacker's page.",
+      "Block the domain paypa1-secure-verify.com (and any related infrastructure at the same registrar/IP range) at the email gateway and web proxy.",
+      "Notify and re-verify all 13 recipients — confirm none of the other 12 also clicked or submitted credentials outside what the gateway's action-tracking captured.",
+      "Enable or tighten SPF/DKIM/DMARC enforcement so that messages failing these checks from lookalike domains are quarantined automatically rather than reaching the inbox at all.",
+      "Use this incident as a targeted phishing-awareness moment for Finance/IT staff specifically, since they were the deliberately chosen target group."
+    ],
+    "detection_engineering_notes": "Run the sender-fan-out-by-domain query as a standing near-real-time analytic (every 5-10 minutes) rather than a retrospective hunt, so bulk campaigns are caught mid-flight rather than after the fact. Feed newly observed 'high fan-out, low sender reputation' domains into an auto-block list, and wire the click/credential-submit action field into a higher-priority alert tier so any successful credential harvest pages a human immediately rather than waiting for the bulk-correlation threshold to fire on volume alone."
+  }
 }

@@ -47,5 +47,41 @@
     "Distinguish password spraying from traditional brute force by attempt distribution.",
     "Use aggregation (distinct count) rather than raw filtering to surface the pattern.",
     "Correlate a successful logon event to a prior spray pattern to scope real impact."
-  ]
+  ],
+  "writeup": {
+    "overview": "This case is a textbook password spray: instead of hammering one account with many guesses (which trips lockout policies fast), the attacker made a small number of attempts against a large number of accounts. That keeps every individual account under the lockout threshold while still statistically landing on at least one weak or reused password. The tell isn't volume against any single account — it's the fan-out across many distinct usernames from one source in a short window.",
+    "attacker_narrative": [
+      "The attacker starts from an external host (198.51.100.24) with a list of likely usernames — often harvested from LinkedIn, breach dumps, or a company's email naming convention (first initial + last name).",
+      "Rather than brute-forcing one account, they cycle through the list at a slow, deliberate pace: about one attempt per account every 3 minutes. This is intentional — it's slow enough to stay under most per-account lockout thresholds, but the sheer number of accounts touched in a short window is what makes it visible in aggregate.",
+      "Across roughly 30 minutes, the spray touches 14+ distinct accounts. Most fail. One — j.arnold — succeeds, most likely because that user had a weak or previously-breached password that matched a common pattern the attacker was trying (e.g. a seasonal password like 'Summer2024!').",
+      "Once authenticated, the attacker establishes a VPN session as j.arnold, which hands them a foothold on the internal network under a legitimate identity — the real goal of the spray was never the failed logins, it was this one successful one."
+    ],
+    "investigation_walkthrough": [
+      { "step": "1. Start from the alert, not the noise", "detail": "The SIEM fired on failed logins, but failed logins alone are normal background noise (typos, expired passwords). The question to answer first is: are these failures concentrated on one account (brute force) or spread across many accounts (spray)?" },
+      { "step": "2. Filter to the right event", "detail": "Windows Event ID 4625 is a failed logon. Pull only these events and scope to a reasonable time window (the last 1-2 hours) so normal daily failure noise doesn't drown out the pattern." },
+      { "step": "3. Aggregate by source, not by target", "detail": "This is the key pivot that separates spray from brute force. Group by IpAddress and count DISTINCT TargetUserName values. A brute force attack shows one IP, one username, many attempts. A spray shows one IP, MANY usernames, few attempts each." },
+      { "step": "4. Apply a threshold", "detail": "A distinct-user count above ~10 from a single source IP in an hour is not normal user error — real users don't mistype tens of different colleagues' passwords from the same machine. This threshold is what turns raw data into an alertable signal." },
+      { "step": "5. Check for a successful follow-up logon", "detail": "A spray that produces zero successful logons is a failed attempt — worth blocking the IP but not a breach. Once you isolate the spraying IP, pivot to Event ID 4624 (successful logon) from that same IP. Finding one means the investigation just went from 'suspicious activity' to 'confirmed account compromise'." },
+      { "step": "6. Scope the blast radius", "detail": "Identify exactly which account succeeded (j.arnold) and what that account has access to. That determines whether this is a contained password reset or a full incident response requiring session termination, credential rotation, and a review of what the attacker touched during the active session." }
+    ],
+    "query_breakdown": {
+      "kql": "`SecurityEvent | where EventID == 4625` isolates failed logons. `summarize FailedUsers = dcount(TargetUserName), Attempts = count() by IpAddress` is the core of the detection — dcount() gives the distinct-user fan-out per source, while count() gives raw attempt volume for context. `where FailedUsers > 10` is the threshold that turns this into an actionable alert instead of a noisy report.",
+      "spl": "Same logic in SPL: `stats dc(TargetUserName) as FailedUsers, count as Attempts by SourceIP` — dc() is Splunk's distinct-count function, doing the same fan-out calculation as KQL's dcount(). The `where FailedUsers > 10` clause afterward applies the same threshold.",
+      "solarwinds": "The SQL-style version uses `COUNT(DISTINCT TargetUserName)` in the SELECT list with a `GROUP BY SourceIP` and `HAVING FailedUsers > 10` — HAVING is required here (not WHERE) because the filter applies to an aggregated column, which is standard SQL behavior worth knowing across any SIEM with a SQL-like query surface."
+    },
+    "why_it_works": "The distinguishing signal for password spray is the ratio of distinct targets to attempts-per-target, not raw volume. A source IP with 40 failed logons against 2 accounts is a brute force or a broken service account with a stale cached password. The same 40 failed logons spread across 20 accounts is almost certainly a spray. Building the query around dcount(TargetUserName) rather than count() is what makes this detection resistant to attackers who slow down their attempt rate to evade simple volume-based alerting.",
+    "common_mistakes": [
+      "Filtering only on raw attempt count (count() > N) instead of distinct user count — this misses slow sprays and false-positives on shared kiosk machines with high normal failure volume.",
+      "Forgetting to check for a successful logon afterward — a spray with no successful follow-on logon is a very different severity than one that got a foothold.",
+      "Ignoring the time window — grouping over a multi-day window can wash out the burst pattern that makes spraying visible; a tight window (1-2 hours) is important."
+    ],
+    "remediation": [
+      "Force an immediate password reset for the compromised account (j.arnold) and invalidate any active sessions/tokens issued to it.",
+      "Block or rate-limit the offending source IP (198.51.100.24) at the VPN gateway/firewall.",
+      "Review what j.arnold's VPN session accessed after 06:33 to confirm whether the attacker pivoted further or exfiltrated data.",
+      "Enable or tune account lockout policy thresholds and, if available, enable MFA on the VPN gateway — a spray that lands a valid password is defeated entirely by a second factor.",
+      "Check whether any other accounts among the 14 targeted usernames share the same weak/reused password pattern and force resets proactively."
+    ],
+    "detection_engineering_notes": "In production, this logic should run as a scheduled analytic (every 15-30 minutes) rather than a one-off hunt. Tune the FailedUsers threshold against your own environment's baseline — a small office might alert at >5 distinct users per IP per hour, while a large enterprise VPN concentrator might need >20 to avoid false positives from NAT'd corporate egress IPs where many real users share one apparent source address. Pair this rule with a second analytic that specifically looks for a 4624 success immediately following a flagged spray IP, so the escalation from 'suspicious' to 'confirmed compromise' happens automatically rather than requiring a human to remember to check."
+  }
 }

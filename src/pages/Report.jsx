@@ -70,7 +70,30 @@ ${reference}
 
 ## Learning Outcomes
 ${scenario.learning_outcomes.map((o) => `- ${o}`).join('\n')}
-`;
+${scenario.writeup ? `
+## Full Writeup
+
+### Overview
+${scenario.writeup.overview}
+
+### Attacker Narrative
+${scenario.writeup.attacker_narrative.map((p, i) => `${i + 1}. ${p}`).join('\n')}
+
+### Investigation Walkthrough
+${scenario.writeup.investigation_walkthrough.map((s) => `- **${s.step}** — ${s.detail}`).join('\n')}
+
+### Why It Works
+${scenario.writeup.why_it_works}
+${scenario.writeup.common_mistakes ? `
+### Common Mistakes
+${scenario.writeup.common_mistakes.map((m) => `- ${m}`).join('\n')}
+` : ''}
+### Remediation Checklist
+${scenario.writeup.remediation.map((r) => `- [ ] ${r}`).join('\n')}
+
+### Detection Engineering Notes
+${scenario.writeup.detection_engineering_notes}
+` : ''}`;
     const blob = new Blob([md], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -154,12 +177,22 @@ ${scenario.learning_outcomes.map((o) => `- ${o}`).join('\n')}
         </ul>
       </section>
 
-      <button
-        onClick={downloadMarkdown}
-        className="mt-8 px-5 py-2.5 rounded-md bg-accent text-base-950 font-medium text-sm hover:bg-accent/90 transition-colors"
-      >
-        Download Report (.md)
-      </button>
+      <div className="mt-8 flex items-center gap-3">
+        <button
+          onClick={downloadMarkdown}
+          className="px-5 py-2.5 rounded-md bg-accent text-base-950 font-medium text-sm hover:bg-accent/90 transition-colors"
+        >
+          Download Report (.md)
+        </button>
+        {scenario.writeup && (
+          <Link
+            to={`/scenarios/${scenario.id}/writeup`}
+            className="px-5 py-2.5 rounded-md border border-base-600 text-slate-300 font-medium text-sm hover:bg-base-800 transition-colors"
+          >
+            📖 View Full Writeup
+          </Link>
+        )}
+      </div>
     </div>
   );
 }

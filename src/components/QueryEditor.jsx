@@ -15,6 +15,7 @@ export default function QueryEditor({
   onSubmit,
   hintsAvailable,
   showSubmit = true,
+  submitLabel = 'Submit Findings',
 }) {
   return (
     <div className="border-t border-base-700 bg-base-900">
@@ -63,7 +64,7 @@ export default function QueryEditor({
               onClick={onSubmit}
               className="ml-auto px-3 py-1.5 text-xs font-medium rounded-md bg-signal-resolved/90 text-base-950 hover:bg-signal-resolved transition-colors"
             >
-              Submit Findings
+              {submitLabel}
             </button>
           )}
         </div>
