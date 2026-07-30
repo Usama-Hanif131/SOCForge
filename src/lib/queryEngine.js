@@ -25,6 +25,16 @@
 // expression can't be resolved (e.g. `TimeGenerated > ago(2h)`), that clause
 // is treated as a no-op rather than either silently matching everything or
 // zeroing out legitimate results.
+//
+// A second entry point, runQueryAgainstTables(queryText, tableRegistry),
+// adds one narrow extension on top of everything above: resolving the
+// table name(s) named in the query text against a centralized table
+// registry (see data/sentinel/index.js), plus a lightweight equi-join
+// (single `on` field, inner/leftouter/leftanti) and `union` for the
+// multi-table case. This is still not real KQL join semantics — no
+// cross-product, no multi-key joins, no schema reshaping of the joined
+// row — just enough to make the KQL curriculum's join/union lessons
+// gradeable and give a real, merged-row results preview.
 
 function normKey(s) {
   return String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -46,13 +56,22 @@ function buildFieldIndex(rows) {
 // let a query written in canonical KQL-schema field names still resolve
 // against whichever synonym a given scenario's log fixture actually uses.
 const FIELD_ALIAS_GROUPS = [
-  ['ipaddress', 'sourceip', 'ip', 'clientip', 'ipaddr'],
-  ['targetusername', 'targetuser', 'username', 'user', 'account'],
-  ['sourcehost', 'requestinghost', 'host', 'hostname', 'computer'],
+  ['ipaddress', 'sourceip', 'ip', 'clientip', 'ipaddr', 'remoteip', 'localip'],
+  ['targetusername', 'targetuser', 'username', 'user', 'account', 'accountname', 'accountupn'],
+  ['sourcehost', 'requestinghost', 'host', 'hostname', 'computer', 'devicename', 'deviceid'],
   ['ticketlifetime', 'ticketlifetimehours', 'lifetime'],
   ['ticketencryptiontype', 'encryptiontype', 'encryption'],
   ['servicename', 'service'],
   ['eventid', 'eventcode', 'event'],
+  // Centralized-table additions (see data/sentinel/) — email, identity, and
+  // threat-intel field synonyms needed for join `on`-clauses and cross-table
+  // where filters in the KQL curriculum's join/union/capstone lessons.
+  ['recipientemailaddress', 'recipient', 'upn', 'userprincipalname'],
+  ['senderfromaddress', 'sender'],
+  ['networkmessageid'],
+  ['sha256', 'filehash', 'attachmenthash', 'indicatorvalue'],
+  ['alertid'],
+  ['urldomain', 'domain'],
 ];
 
 function resolveField(token, fieldIndex) {
@@ -222,8 +241,30 @@ function filterRows(text, rows, fieldIndex) {
 // token in the clause really is an aggregate expression. In a SQL SELECT
 // list a bare word is far more likely to be a plain column (e.g. SourceIP)
 // than a parenthesis-less aggregate, so bare tokens are just skipped there.
+// A plain clauseText.split(',') would break on arg_max(TimeGenerated, *)'s
+// internal comma — this splits only on commas OUTSIDE parentheses, so a
+// multi-argument aggregate stays one token while Alias1 = fn(...), Alias2 =
+// fn(...) still splits into separate ones.
+function splitTopLevel(clauseText) {
+  const tokens = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of clauseText) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      tokens.push(current);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) tokens.push(current);
+  return tokens;
+}
+
 function parseAggregations(clauseText, { allowBareNames = false } = {}) {
-  const tokens = clauseText.split(',').map((t) => t.trim()).filter(Boolean);
+  const tokens = splitTopLevel(clauseText).map((t) => t.trim()).filter(Boolean);
   const results = [];
 
   for (const token of tokens) {
@@ -264,26 +305,91 @@ function distinctValues(groupRows, field, fieldIndex) {
   return resolved ? Array.from(new Set(groupRows.map((r) => r[resolved]))).join(', ') : '';
 }
 
+// Comparable numeric value for arg_max/arg_min's sort field: try datetime
+// first (most arg_max/arg_min lessons sort on a timestamp column), then a
+// plain number, falling back to the raw string for lexical comparison.
+function comparableValue(v) {
+  const t = Date.parse(v);
+  if (!Number.isNaN(t)) return t;
+  const n = parseNumeric(v);
+  return n !== null ? n : v;
+}
+
+function pickArgRow(groupRows, field, direction) {
+  return groupRows.reduce((best, row) => {
+    if (!best) return row;
+    const a = comparableValue(row[field]);
+    const b = comparableValue(best[field]);
+    return direction * (a > b ? 1 : a < b ? -1 : 0) > 0 ? row : best;
+  }, null);
+}
+
+// arg_max(SortColumn, *) / arg_min(SortColumn, *) — KQL's "give me the
+// whole row with the highest/lowest SortColumn per group" pattern (most
+// often "the latest event per entity"). `*` means every column from the
+// winning row; naming specific columns instead copies only those.
+function applyArgAggregate(out, groupRows, field, fieldIndex, direction) {
+  const [sortToken, ...restTokens] = field.split(',').map((s) => s.trim());
+  const sortField = resolveField(sortToken, fieldIndex);
+  if (!sortField) return;
+  const winner = pickArgRow(groupRows, sortField, direction);
+  if (!winner) return;
+  const wantAll = restTokens.length === 0 || restTokens.includes('*');
+  if (wantAll) {
+    Object.assign(out, winner);
+  } else {
+    for (const colToken of restTokens) {
+      const colField = resolveField(colToken, fieldIndex);
+      if (colField) out[colField] = winner[colField];
+    }
+  }
+}
+
+function parseTimespanToMs(sizeStr) {
+  const m = String(sizeStr).trim().match(/^(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)$/i);
+  if (!m) return null;
+  const mult = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2].toLowerCase()];
+  return parseFloat(m[1]) * mult;
+}
+
+function binValue(value, sizeMs) {
+  const t = Date.parse(value);
+  if (Number.isNaN(t)) return value;
+  return new Date(Math.floor(t / sizeMs) * sizeMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+function resolveGroupToken(token, fieldIndex) {
+  const binMatch = token.match(/^bin\s*\(\s*([A-Za-z_]\w*)\s*,\s*([^)]+)\)$/i);
+  if (binMatch) {
+    const resolved = resolveField(binMatch[1], fieldIndex);
+    const sizeMs = parseTimespanToMs(binMatch[2]);
+    if (!resolved || !sizeMs) return null;
+    return { field: resolved, transform: (v) => binValue(v, sizeMs), label: `bin(${resolved}, ${binMatch[2].trim()})` };
+  }
+  const resolved = resolveField(token, fieldIndex);
+  return resolved ? { field: resolved, transform: (v) => v, label: resolved } : null;
+}
+
 function runAggregation(rows, fieldIndex, aggClause, groupByClause, aggOptions) {
-  const groupFields = groupByClause
-    .split(',')
-    .map((token) => resolveField(token.trim(), fieldIndex))
+  const groupSpecs = splitTopLevel(groupByClause)
+    .map((token) => resolveGroupToken(token.trim(), fieldIndex))
     .filter(Boolean);
 
-  if (groupFields.length === 0) return null;
+  if (groupSpecs.length === 0) return null;
 
   const aggregations = parseAggregations(aggClause, aggOptions);
   const groups = new Map();
   for (const row of rows) {
-    const key = groupFields.map((f) => row[f]).join(' ');
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(row);
+    const keyParts = groupSpecs.map((g) => g.transform(row[g.field]));
+    const key = keyParts.join(' ');
+    if (!groups.has(key)) groups.set(key, { groupRows: [], keyParts });
+    groups.get(key).groupRows.push(row);
   }
 
-  return Array.from(groups.values()).map((groupRows) => {
+  return Array.from(groups.values()).map(({ groupRows, keyParts }) => {
     const out = {};
-    groupFields.forEach((f) => {
-      out[f] = groupRows[0][f];
+    groupSpecs.forEach((g, i) => {
+      out[g.label] = keyParts[i];
     });
     aggregations.forEach(({ alias, fn, field }) => {
       // SQL's COUNT(DISTINCT field) parses as fn "count" with field text
@@ -297,6 +403,8 @@ function runAggregation(rows, fieldIndex, aggClause, groupByClause, aggOptions) 
         out[alias] = distinctCount(groupRows, field, fieldIndex);
       } else if ((fn === 'make_set' || fn === 'values') && field) {
         out[alias] = distinctValues(groupRows, field, fieldIndex);
+      } else if ((fn === 'arg_max' || fn === 'arg_min') && field) {
+        applyArgAggregate(out, groupRows, field, fieldIndex, fn === 'arg_max' ? 1 : -1);
       } else {
         out[alias] = groupRows.length;
       }
@@ -412,4 +520,207 @@ export function runQuery(queryText, logRows) {
   }
 
   return runRawFilter(text, logRows, fieldIndex);
+}
+
+// ---------------------------------------------------------------------
+// Table-name resolution against a centralized table registry (see
+// data/sentinel/index.js). Everything below is additive: runQuery() above
+// is never modified or called differently, so any caller that already
+// passes its own explicit logRows (Investigate.jsx's scenario labs) is
+// completely unaffected by anything in this section.
+// ---------------------------------------------------------------------
+
+// Strips one or more leading `let Name = value;` statements and returns
+// each binding alongside whatever query text remains after them.
+function extractLetBindings(text) {
+  const bindings = [];
+  let rest = text;
+  const letRe = /^\s*let\s+([A-Za-z_]\w*)\s*=\s*([^;]+);\s*/i;
+  let m = rest.match(letRe);
+  while (m) {
+    bindings.push({ name: m[1], value: m[2].trim() });
+    rest = rest.slice(m[0].length);
+    m = rest.match(letRe);
+  }
+  return { bindings, rest };
+}
+
+// Only simple literal bindings (a number, a quoted string, or an ago()/
+// datetime() call) get substituted — a let bound to a whole tabular
+// sub-expression is out of scope for this simulator, same "honest
+// degradation" philosophy as everywhere else in this file: leaving the
+// name unresolved falls back to a harmless no-op rather than erroring.
+function substituteLetBindings(text, bindings) {
+  let out = text;
+  for (const { name, value } of bindings) {
+    if (/^-?\d+(\.\d+)?$/.test(value) || /^".*"$/.test(value) || /^(ago|datetime)\s*\(/i.test(value)) {
+      out = out.replace(new RegExp(`\\b${name}\\b`, 'g'), value);
+    }
+  }
+  return out;
+}
+
+function leadingIdentifier(text) {
+  const m = String(text).trim().match(/^([A-Za-z_]\w*)/);
+  return m ? m[1] : null;
+}
+
+function buildTableIndex(tableRegistry) {
+  const index = new Map();
+  for (const [name, table] of Object.entries(tableRegistry || {})) {
+    index.set(name.toLowerCase(), { name, rows: table.rows });
+  }
+  return index;
+}
+
+function resolveTableToken(token, tableIndex) {
+  if (!token) return null;
+  return tableIndex.get(String(token).toLowerCase()) || null;
+}
+
+function availableTableNames(tableIndex) {
+  return [...tableIndex.values()].map((v) => v.name).join(', ');
+}
+
+// `on $left.Field == $right.Field` (either order) or the shorthand
+// `on Field` (same field name on both sides) — the two forms KQL's join
+// operator actually supports for a single-key equi-join.
+function parseJoinOn(onClause) {
+  if (!onClause) return { leftField: null, rightField: null };
+  let m = onClause.match(/\$left\.(\w+)\s*==\s*\$right\.(\w+)/i);
+  if (m) return { leftField: m[1], rightField: m[2] };
+  m = onClause.match(/\$right\.(\w+)\s*==\s*\$left\.(\w+)/i);
+  if (m) return { leftField: m[2], rightField: m[1] };
+  m = onClause.trim().match(/^([A-Za-z_]\w*)/);
+  if (m) return { leftField: m[1], rightField: m[1] };
+  return { leftField: null, rightField: null };
+}
+
+function mergeJoinedRow(left, right) {
+  const out = { ...left };
+  for (const [key, value] of Object.entries(right)) {
+    out[key in out ? `Right_${key}` : key] = value;
+  }
+  return out;
+}
+
+// A deliberately simple single-key equi-join: inner keeps only matches,
+// leftouter keeps every left row (joined where possible), leftanti keeps
+// only left rows with no match at all — the three kinds the KQL lessons
+// actually teach (leftanti especially, since it's KQL's idiomatic way to
+// express "rows with no corresponding event elsewhere," unlike SQL's
+// NOT EXISTS/LEFT JOIN...IS NULL).
+function joinRows(leftRows, rightRows, kind, leftFieldToken, rightFieldToken) {
+  if (!leftFieldToken || !rightFieldToken) {
+    // Can't resolve the on-clause: degrade honestly by concatenating
+    // rather than erroring or silently returning nothing (same philosophy
+    // as the unparseable-clause handling throughout this file).
+    return [...leftRows, ...rightRows];
+  }
+
+  const leftField = resolveField(leftFieldToken, buildFieldIndex(leftRows));
+  const rightField = resolveField(rightFieldToken, buildFieldIndex(rightRows));
+  if (!leftField || !rightField) return [...leftRows, ...rightRows];
+
+  const rightByKey = new Map();
+  for (const row of rightRows) {
+    const key = String(row[rightField]).toLowerCase();
+    if (!rightByKey.has(key)) rightByKey.set(key, []);
+    rightByKey.get(key).push(row);
+  }
+
+  const merged = [];
+  for (const left of leftRows) {
+    const key = String(left[leftField]).toLowerCase();
+    const matches = rightByKey.get(key) || [];
+    if (matches.length > 0) {
+      if (kind !== 'leftanti') {
+        for (const right of matches) merged.push(mergeJoinedRow(left, right));
+      }
+    } else if (kind === 'leftouter' || kind === 'leftanti') {
+      merged.push({ ...left });
+    }
+  }
+  return merged;
+}
+
+/**
+ * Resolves the table name(s) referenced in queryText against tableRegistry
+ * (a { TableName: { schema, rows } } map — see data/sentinel/index.js),
+ * then runs the query through runQuery() against whichever row set that
+ * resolves to. Handles three shapes on top of the plain single-table case:
+ *
+ *  - `union Table1, Table2 | ...`: concatenates every resolvable table's
+ *    rows and hands the combined array to runQuery unchanged.
+ *  - `Table1 | join [kind=inner|leftouter|leftanti] (Table2 | ...) on ...`:
+ *    resolves both tables, performs a lightweight single-key equi-join
+ *    (see joinRows), and hands the merged rows to runQuery unchanged.
+ *  - anything else: resolves the leading table name and hands its rows to
+ *    runQuery unchanged.
+ *
+ * Returns the same { rows, summary } shape as runQuery, plus
+ * `resolvedTables: string[]` naming which centralized table(s) were used.
+ */
+export function runQueryAgainstTables(queryText, tableRegistry) {
+  if (!queryText || !queryText.trim()) {
+    return { rows: [], summary: 'Empty query. Try something like: SecurityEvent | where EventID == 4625', resolvedTables: [] };
+  }
+
+  const tableIndex = buildTableIndex(tableRegistry);
+  const rawText = queryText.replace(/\n/g, ' ').trim();
+
+  // `let Name = value;` bindings are a real KQL feature for naming
+  // building blocks in a big query, but this simulator doesn't evaluate
+  // arbitrary expressions — it only strips leading let statements (so
+  // "let" itself is never mistaken for a table name below) and, for
+  // simple literal values (numbers, quoted strings, ago()/datetime()
+  // calls), substitutes the name for its value everywhere else in the
+  // query text, so a later `where Count > Threshold` behaves like the
+  // real thing instead of silently no-op'ing on an unresolvable field.
+  const { bindings, rest } = extractLetBindings(rawText);
+  const text = bindings.length > 0 ? substituteLetBindings(rest, bindings).trim() : rawText;
+
+  // `union` is a leading operator (not preceded by a table name), so it's
+  // checked before the primary-table resolution below.
+  if (/^\s*union\b/i.test(text)) {
+    const clauseMatch = text.match(/^\s*union\b\s+(.+?)(?:\||$)/i);
+    const tokens = clauseMatch ? clauseMatch[1].split(',').map((s) => leadingIdentifier(s)).filter(Boolean) : [];
+    const resolved = tokens.map((t) => resolveTableToken(t, tableIndex)).filter(Boolean);
+    if (resolved.length > 0) {
+      const combined = resolved.flatMap((r) => r.rows);
+      return { ...runQuery(text, combined), resolvedTables: resolved.map((r) => r.name) };
+    }
+    return { rows: [], summary: `Couldn't resolve any table names after "union". Available tables: ${availableTableNames(tableIndex)}`, resolvedTables: [] };
+  }
+
+  const primaryToken = leadingIdentifier(text);
+  const primary = resolveTableToken(primaryToken, tableIndex);
+  if (!primary) {
+    return {
+      rows: [],
+      summary: `Unrecognized table "${primaryToken || ''}". Available tables: ${availableTableNames(tableIndex)}`,
+      resolvedTables: [],
+    };
+  }
+
+  const joinMatch = text.match(/\bjoin\b(?:\s+kind\s*=\s*(\w+))?\s*\(?\s*([A-Za-z_]\w*)/i);
+  if (joinMatch) {
+    const kind = (joinMatch[1] || 'inner').toLowerCase();
+    const right = resolveTableToken(joinMatch[2], tableIndex);
+    if (right) {
+      const onMatch = text.match(/\bon\b\s+([^|)]+)/i);
+      const { leftField, rightField } = parseJoinOn(onMatch ? onMatch[1] : '');
+      const merged = joinRows(primary.rows, right.rows, kind, leftField, rightField);
+      // The `join ... (RightTable ...) on $left.F == $right.F` clause has
+      // already done its job (the merge above) — it must be excised before
+      // going into runQuery, or its `on` clause gets misread as an
+      // ordinary `field == value` filter condition by extractConditions
+      // and wrongly filters the merged rows down further.
+      const joinClauseEnd = onMatch ? onMatch.index + onMatch[0].length : text.length;
+      const cleanedText = (text.slice(0, joinMatch.index) + ' ' + text.slice(joinClauseEnd)).trim() || primary.name;
+      return { ...runQuery(cleanedText, merged), resolvedTables: [primary.name, right.name] };
+    }
+  }
+
+  return { ...runQuery(text, primary.rows), resolvedTables: [primary.name] };
 }

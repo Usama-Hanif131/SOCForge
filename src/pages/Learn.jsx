@@ -38,7 +38,9 @@ export default function Learn() {
                       </span>
                       <div>
                         <div className="text-sm font-medium text-slate-200">{lesson.title}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">Table: {lesson.table.name}</div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          Table{lesson.tables ? 's' : ''}: {(lesson.tables || [lesson.table]).map((t) => t.name).join(', ')}
+                        </div>
                       </div>
                     </div>
                     <span className="text-xs text-slate-500 shrink-0">~{lesson.estimated_minutes} min</span>

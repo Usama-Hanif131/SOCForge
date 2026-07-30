@@ -1,46 +1,71 @@
 import { useState } from 'react';
-import { runQuery } from '../lib/queryEngine.js';
+import { runQueryAgainstTables } from '../lib/queryEngine.js';
+import { SENTINEL_TABLES, listTableNames } from '../data/sentinel/index.js';
 import QueryEditor from '../components/QueryEditor.jsx';
 import ResultsPanel from '../components/ResultsPanel.jsx';
+import TableReference from '../components/TableReference.jsx';
 
-// A small standalone sample dataset for free practice, independent of any scenario.
-const SAMPLE_LOGS = [
-  { timestamp: '2026-07-21T10:00:00Z', event_id: 4624, source_host: 'WS-05', target_user: 'a.silva', logon_type: 'Interactive' },
-  { timestamp: '2026-07-21T10:02:00Z', event_id: 4625, source_host: 'WS-05', target_user: 'a.silva', failure_reason: 'Bad password' },
-  { timestamp: '2026-07-21T10:05:00Z', event_id: 4688, source_host: 'WS-05', target_user: 'a.silva', process_name: 'cmd.exe', command_line: 'whoami /all' },
-  { timestamp: '2026-07-21T10:07:00Z', event_id: 4769, source_host: 'DC01', target_user: 'svc_web', service_name: 'HTTP/intranet.corp.local', ticket_encryption_type: '0x12' },
-];
+const TABLE_NAMES = listTableNames();
 
 export default function Playground() {
   const [language, setLanguage] = useState('kql');
   const [queryText, setQueryText] = useState('');
   const [result, setResult] = useState(null);
+  const [activeTable, setActiveTable] = useState(TABLE_NAMES[0]);
+
+  function pickTable(name) {
+    setActiveTable(name);
+    if (!queryText.trim()) setQueryText(name);
+  }
+
+  const tableForReference = { name: activeTable, ...SENTINEL_TABLES[activeTable].schema, sample_rows: SENTINEL_TABLES[activeTable].rows };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-10">
+    <div className="max-w-6xl mx-auto px-4 py-10">
       <h1 className="text-2xl font-semibold text-slate-100">Query Playground</h1>
       <p className="text-sm text-slate-500 mt-1">
-        Free-form warm-up space. No scenario, no grading — just a small sample dataset to keep your
-        query syntax sharp between investigations.
+        Free-form warm-up space. No scenario, no grading — just the full centralized Sentinel/Defender
+        table set to explore. Type any real table name (SecurityEvent, EmailUrlInfo, DeviceProcessEvents,
+        ...) and the query resolves against that table's actual data, same as the Learn exercises.
       </p>
 
-      <div className="mt-6 rounded-lg border border-base-700 bg-base-900 overflow-hidden">
-        <QueryEditor
-          languages={['kql', 'spl', 'solarwinds']}
-          activeLanguage={language}
-          onLanguageChange={setLanguage}
-          value={queryText}
-          onChange={setQueryText}
-          onRun={() => setResult(runQuery(queryText, SAMPLE_LOGS))}
-          hintsAvailable={false}
-          showSubmit={false}
-        />
-        <ResultsPanel result={result} />
-      </div>
+      <div className="mt-6 grid grid-cols-12 gap-4">
+        <div className="col-span-3">
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Tables</div>
+          <div className="space-y-1 max-h-[420px] overflow-y-auto pr-1">
+            {TABLE_NAMES.map((name) => (
+              <button
+                key={name}
+                onClick={() => pickTable(name)}
+                className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs font-mono border transition-colors ${
+                  activeTable === name
+                    ? 'bg-accent text-base-950 border-accent'
+                    : 'border-base-700 text-slate-400 hover:text-slate-200 hover:border-base-600'
+                }`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        </div>
 
-      <div className="mt-4 text-xs text-slate-500">
-        Sample fields available: timestamp, event_id, source_host, target_user, logon_type,
-        failure_reason, process_name, command_line, service_name, ticket_encryption_type.
+        <div className="col-span-9 space-y-4">
+          <TableReference table={tableForReference} />
+
+          <div className="rounded-lg border border-base-700 bg-base-900 overflow-hidden">
+            <QueryEditor
+              languages={['kql', 'spl', 'solarwinds']}
+              activeLanguage={language}
+              onLanguageChange={setLanguage}
+              value={queryText}
+              onChange={setQueryText}
+              onRun={() => setResult(runQueryAgainstTables(queryText, SENTINEL_TABLES))}
+              hintsAvailable={false}
+              showSubmit={false}
+            />
+            <ResultsPanel result={result} />
+          </div>
+        </div>
       </div>
     </div>
   );

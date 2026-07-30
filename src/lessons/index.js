@@ -1,4 +1,4 @@
-import kql from './kql.js';
+import kql from './kql/index.js';
 import spl from './spl.js';
 import solarwinds from './solarwinds.js';
 
